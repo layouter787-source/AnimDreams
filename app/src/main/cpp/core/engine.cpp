@@ -528,6 +528,11 @@ RenderSnapshot Engine::snapshot() {
       buildDrawScene(*mv_, *c, drawLocal_, s.items);
       if (onionOn_ && c->type == ContentType::Flipbook && !playing_) buildOnion(*mv_, *c, drawFt_, drawLocal_, onionBefore_, onionAfter_, s.onion);
     }
+    if (stroke_ && stroke_->usesRope() && ptr_.size() == 1) {
+      s.ropeActive = true;
+      s.ropeFrom = stroke_->ropePosition();
+      s.ropeTo = toStage(ptr_.begin()->second.p);
+    }
   } else {
     buildScene(*mv_, playhead_, s.items);
     if (const Content* c = selected(); c && playhead_ >= c->start && playhead_ < c->end() && !playing_) {
