@@ -10,7 +10,7 @@
 namespace pd {
 
 enum class BrushKind : std::uint8_t { Paint, Smudge, Erase };
-enum class StabilizerMode : std::uint8_t { None, Streamline, Rope };
+enum class StabilizerMode : std::uint8_t { None, Smoothing };
 enum class BrushPreset : std::uint8_t {
   Pencil, Ink, GPen, Marker, SoftAirbrush, HardAirbrush, Glow, Neon,
   Sparkle, Star, Leaf, Foliage, Pine, Grass, Cloud, Watercolor,
@@ -25,10 +25,9 @@ struct BrushParams {
   float spacing{0.1f};         // fração do diâmetro
   float pressureSize{0.65f};   // quanto a pressão afeta o tamanho
   float pressureOpacity{0.0f}; // quanto a pressão afeta a opacidade
-  float streamline{0.35f};     // filtro exponencial para o modo Streamline
-  StabilizerMode stabilizer{StabilizerMode::Streamline};
+  float smoothing{0.35f};      // suavização adaptativa da linha
+  StabilizerMode stabilizer{StabilizerMode::Smoothing};
   BrushPreset preset{BrushPreset::Pencil};
-  float ropeLength{24.0f};     // comprimento do fio em pixels do canvas
   float scatter{0.0f};         // dispersão determinística por carimbo
   Color color{0.08f, 0.08f, 0.1f, 1.0f};
 };
@@ -47,8 +46,6 @@ class Stroke {
   void cancel();  // desfaz tudo que este traço pintou
   std::vector<TileDelta> takeDeltas();
   bool touchedAnything() const { return !touched_.empty(); }
-  bool usesRope() const { return p_.stabilizer == StabilizerMode::Rope; }
-  Vec2 ropePosition() const { return ropePos_; }
 
  private:
   struct Touched {
@@ -60,7 +57,7 @@ class Stroke {
   BrushParams p_;
   std::unordered_map<int, Touched> touched_;
   bool started_{false};
-  Vec2 smooth_{}, ctrl_{}, mid_{}, ropePos_{}, lastRaw_{};
+  Vec2 smooth_{}, ctrl_{}, mid_{}, lastRaw_{};
   std::uint32_t stampIndex_{0};
   float pr_{1}, carry_{0};
   float smudge_[4]{};

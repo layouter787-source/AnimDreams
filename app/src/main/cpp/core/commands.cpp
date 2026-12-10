@@ -428,14 +428,16 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
     t["brushSize"] = [](Engine& e, S, R a) { e.brush_.size = std::clamp(float(A(a, 0)), 1.0f, 400.0f); e.bump(); return true; };
     t["brushOpacity"] = [](Engine& e, S, R a) { e.brush_.opacity = clamp01(float(A(a, 0))); e.bump(); return true; };
     t["brushHardness"] = [](Engine& e, S, R a) { e.brush_.hardness = clamp01(float(A(a, 0))); e.bump(); return true; };
-    t["brushStreamline"] = [](Engine& e, S, R a) { e.brush_.streamline = std::clamp(float(A(a, 0)), 0.0f, 0.95f); e.brush_.stabilizer = StabilizerMode::Streamline; e.bump(); return true; };
-    t["stabilizer"] = [](Engine& e, S, R a) {
-      e.brush_.stabilizer = StabilizerMode(std::clamp(int(A(a, 0)), 0, 2));
+    auto smoothingCommand = [](Engine& e, R a) {
+      e.brush_.smoothing = std::clamp(float(A(a, 0)), 0.0f, 1.0f);
+      e.brush_.stabilizer = StabilizerMode::Smoothing;
       e.bump();
       return true;
     };
-    t["ropeLength"] = [](Engine& e, S, R a) {
-      e.brush_.ropeLength = std::clamp(float(A(a, 0)), 2.0f, 160.0f);
+    t["brushSmoothing"] = [smoothingCommand](Engine& e, S, R a) { return smoothingCommand(e, a); };
+    t["brushStreamline"] = [smoothingCommand](Engine& e, S, R a) { return smoothingCommand(e, a); };
+    t["stabilizer"] = [](Engine& e, S, R a) {
+      e.brush_.stabilizer = StabilizerMode(std::clamp(int(A(a, 0)), 0, 1));
       e.bump();
       return true;
     };
@@ -446,8 +448,8 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
       e.brush_.scatter = (id == int(BrushPreset::Foliage) || id == int(BrushPreset::Grass) ||
                           id == int(BrushPreset::TextureDots) || id == int(BrushPreset::Sparkle)) ? 0.22f : 0.0f;
       switch (BrushPreset(id)) {
-        case BrushPreset::Pencil: e.brush_.hardness=0.74f; e.brush_.spacing=0.12f; e.brush_.streamline=0.18f; e.brush_.opacity=0.88f; break;
-        case BrushPreset::Ink: e.brush_.hardness=0.98f; e.brush_.spacing=0.08f; e.brush_.streamline=0.32f; e.brush_.opacity=1.0f; break;
+        case BrushPreset::Pencil: e.brush_.hardness=0.74f; e.brush_.spacing=0.12f; e.brush_.smoothing=0.18f; e.brush_.opacity=0.88f; break;
+        case BrushPreset::Ink: e.brush_.hardness=0.98f; e.brush_.spacing=0.08f; e.brush_.smoothing=0.32f; e.brush_.opacity=1.0f; break;
         case BrushPreset::GPen: e.brush_.hardness=0.92f; e.brush_.spacing=0.07f; e.brush_.pressureSize=0.92f; e.brush_.opacity=1.0f; break;
         case BrushPreset::Marker: e.brush_.hardness=0.42f; e.brush_.spacing=0.16f; e.brush_.opacity=0.48f; break;
         case BrushPreset::SoftAirbrush: e.brush_.hardness=0.0f; e.brush_.spacing=0.08f; e.brush_.opacity=0.22f; break;
@@ -556,8 +558,8 @@ std::string Engine::stateJson() {
   j.endArray();
   j.key("draw").beginObject().field("content", drawContent_).field("ft", drawFt_).field("local", drawLocal_)
       .field("tool", int(brush_.kind)).field("size", brush_.size).field("opacity", brush_.opacity).field("hardness", brush_.hardness)
-      .field("streamline", brush_.streamline).field("stabilizer", int(brush_.stabilizer))
-      .field("ropeLength", brush_.ropeLength).field("preset", int(brush_.preset))
+      .field("smoothing", brush_.smoothing).field("stabilizer", int(brush_.stabilizer))
+      .field("preset", int(brush_.preset))
       .field("color", (unsigned)(0xFF000000u | (unsigned(brush_.color.r * 255.0f + 0.5f) << 16) | (unsigned(brush_.color.g * 255.0f + 0.5f) << 8) | unsigned(brush_.color.b * 255.0f + 0.5f)))
       .field("onionOn", onionOn_).field("onionBefore", onionBefore_).field("onionAfter", onionAfter_).endObject();
   j.endObject();

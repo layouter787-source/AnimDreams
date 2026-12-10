@@ -31,7 +31,7 @@ void Stroke::add(Vec2 pos, float pressure) {
   pressure = clamp01(pressure);
   if (!started_) {
     started_ = true;
-    smooth_ = ctrl_ = mid_ = ropePos_ = lastRaw_ = pos;
+    smooth_ = ctrl_ = mid_ = lastRaw_ = pos;
     pr_ = pressure;
     stampAt(pos, pressure);
     return;
@@ -39,18 +39,16 @@ void Stroke::add(Vec2 pos, float pressure) {
 
   lastRaw_ = pos;
   Vec2 target = pos;
-  if (p_.stabilizer == StabilizerMode::Rope) {
-    // A ponta desenhada fica ligada ao cursor por um segmento de comprimento fixo.
-    // Pequenos movimentos dentro da folga não alteram a linha; quando o fio fica
-    // tenso, a ponta avança mantendo a distância configurada.
-    const Vec2 delta = pos - ropePos_;
+  if (p_.stabilizer == StabilizerMode::Smoothing && p_.smoothing > 0.001f) {
+    const Vec2 delta = pos - smooth_;
     const float distance = delta.length();
-    const float length = std::clamp(p_.ropeLength, 1.0f, 160.0f);
-    if (distance <= length) { pr_ = pressure; return; }
-    target = pos - delta * (length / std::max(distance, 1e-4f));
-    ropePos_ = target;
-  } else if (p_.stabilizer == StabilizerMode::Streamline) {
-    target = smooth_ + (pos - smooth_) * (1.0f - p_.streamline);
+    // Movimentos lentos recebem mais filtragem para reduzir tremor.
+    // Movimentos rápidos recuperam resposta para preservar curvas intencionais.
+    const float amount = clamp01(p_.smoothing);
+    const float slowAlpha = std::lerp(0.92f, 0.12f, amount);
+    const float speed = clamp01(distance / std::max(2.0f, p_.size * 0.45f));
+    const float alpha = std::clamp(std::lerp(slowAlpha, 0.94f, speed * 0.82f), 0.06f, 0.98f);
+    target = smooth_ + delta * alpha;
   }
 
   const float pr0 = pr_;
@@ -64,15 +62,12 @@ void Stroke::add(Vec2 pos, float pressure) {
 
 void Stroke::finish() {
   if (!started_) return;
-  if (p_.stabilizer == StabilizerMode::Rope) {
-    // Ao levantar a caneta, recolhe-se a folga restante para não deixar a última
-    // parte do traço invisível.
-    const Vec2 end = lastRaw_;
-    segment(mid_, ctrl_, end, pr_, pr_);
-    smooth_ = end;
-  } else {
-    segment(mid_, ctrl_, smooth_, pr_, pr_);
-    segment(smooth_, smooth_, ctrl_, pr_, pr_);
+  segment(mid_, ctrl_, smooth_, pr_, pr_);
+  const Vec2 tail = lastRaw_ - smooth_;
+  if (tail.length() > 0.5f) {
+    const Vec2 end = smooth_ + tail * 0.35f;
+    const Vec2 control = smooth_ + tail * 0.18f;
+    segment(smooth_, control, end, pr_, pr_);
   }
 }
 

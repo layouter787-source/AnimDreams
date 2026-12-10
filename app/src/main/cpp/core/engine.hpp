@@ -44,8 +44,6 @@ struct RenderSnapshot {
   bool hasSelection{false};
   Vec2 selCorners[4]{};
   Vec2 rotateHandle{};
-  bool ropeActive{false};
-  Vec2 ropeFrom{}, ropeTo{};
 };
 
 using Args = std::vector<double>;
