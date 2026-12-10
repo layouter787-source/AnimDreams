@@ -31,7 +31,6 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Ico(Ic.Brush, tint = Accent, size = 20.dp)
                     Spacer(Modifier.weight(1f))
                     IcBtn(Ic.Check, onDismiss, box = 34.dp, tint = Muted)
                 }
@@ -41,7 +40,7 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    items((0..20).toList()) { id ->
+                    items((0..18).toList()) { id ->
                         BrushPresetTile(id = id, selected = draw.preset == id) {
                             Core.cmd("brushPreset", id)
                             onDismiss()
@@ -50,7 +49,7 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IcBtn(
-                        Ic.Smudge,
+                        Ic.Diamond,
                         { Core.cmd("stabilizer", if (draw.stabilizer == 1) 0 else 1) },
                         tint = if (draw.stabilizer == 1) Accent else Muted,
                         box = 34.dp,
