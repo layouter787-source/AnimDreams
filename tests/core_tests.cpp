@@ -102,7 +102,7 @@ static void testEdit() {
   const Id firstArt = c.ftracks[0].frames[0].art;
   CHECK(flipFrames(c, 0, 0, 100) && c.ftracks[0].frames.back().art == firstArt);
   CHECK(deleteFrame(c, 0, 0));
-  CHECK(c.dur == 5);  // apagar um frame também reduz a duração do flipbook
+  CHECK(c.dur == 4);  // apagar a exposição de dois frames reduz a duração em dois
   Id right = splitContent(m, fb, 3);
   CHECK(right != 0 && findContent(m, fb)->dur == 3 && findContent(m, right)->start == 3);
   CHECK(moveContent(m, right, 30, tr) && findContent(m, right)->start == 30);
