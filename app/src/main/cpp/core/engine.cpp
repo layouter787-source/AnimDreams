@@ -82,14 +82,20 @@ std::string Engine::createMovie(const std::string& name, int w, int h, int fps, 
   m->height = std::clamp(h, 64, 4096);
   m->fps = std::clamp(fps, 1, 60);
   const Id tid = addTrack(*m);
-  if (withFlipbook) addFlipbook(*m, tid, 0, 0);
+  const Id initialFlipbook = withFlipbook ? addFlipbook(*m, tid, 0, 0) : 0;
   const std::string base = (fs::path(dir_) / "movies" / sanitize(m->name)).string();
   std::string path = base + ".pdream";
   for (int i = 2; fs::exists(path); ++i) path = base + "_" + std::to_string(i) + ".pdream";
   mv_ = std::move(m);
   path_ = path;
   hist_.clear();
-  mode_ = Mode::Compose; space_ = Space::Stage; selContent_ = 0; multi_.clear(); drawContent_ = 0;
+  mode_ = Mode::Compose;
+  space_ = initialFlipbook ? Space::Draw : Space::Stage;
+  selContent_ = initialFlipbook;
+  multi_.clear();
+  drawContent_ = initialFlipbook;
+  drawFt_ = 0;
+  drawLocal_ = 0;
   playhead_ = 0; playing_ = false; stroke_.reset(); ptr_.clear();
   resetView();
   saveLocked(false);
@@ -104,7 +110,20 @@ bool Engine::openMovie(const std::string& path) {
   mv_ = std::move(m);
   path_ = path;
   hist_.clear();
-  mode_ = Mode::Compose; space_ = Space::Stage; selContent_ = 0; multi_.clear(); drawContent_ = 0;
+  Id firstFlipbook = 0;
+  for (const auto& track : mv_->s.tracks) {
+    for (const auto& content : track.contents) {
+      if (content.type == ContentType::Flipbook) { firstFlipbook = content.id; break; }
+    }
+    if (firstFlipbook) break;
+  }
+  mode_ = Mode::Compose;
+  space_ = firstFlipbook ? Space::Draw : Space::Stage;
+  selContent_ = firstFlipbook;
+  multi_.clear();
+  drawContent_ = firstFlipbook;
+  drawFt_ = 0;
+  drawLocal_ = 0;
   playhead_ = 0; playing_ = false; stroke_.reset(); ptr_.clear();
   resetView();
   bump();

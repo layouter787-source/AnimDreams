@@ -179,6 +179,7 @@ private fun BoxScope.StageBar(ui: Ui, tr: Transport, onExit: () -> Unit) {
             IcBtn(Ic.Back, onExit)
             Text(ui.name, color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 14.dp))
         }
+        Chip("Desenhar", Ic.Brush, on = true) { Core.cmd("startDraw") }
         Spacer(Modifier.weight(1f))
         Pill {
             IcBtn(Ic.Undo, { Core.cmd("undo") }, enabled = ui.canUndo)
@@ -322,26 +323,40 @@ private fun BoxScope.DrawOverlay(ui: Ui) {
     Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill {
             IcBtn(Ic.Back, { Core.cmd("exitDraw") })
-            Text("Flipbook", color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 14.dp))
+            Text("Flipbook", color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 12.dp))
         }
         Spacer(Modifier.weight(1f))
         Pill {
-            IcBtn(Ic.Brush, { Core.cmd("tool", 0) }, tint = if (d.tool == 0) Accent else Ink)
-            IcBtn(Ic.Smudge, { Core.cmd("tool", 1) }, tint = if (d.tool == 1) Accent else Ink)
-            IcBtn(Ic.Eraser, { Core.cmd("tool", 2) }, tint = if (d.tool == 2) Accent else Ink)
-            IcBtn(Ic.Diamond, { brushLibrary = true }, tint = Accent)
-            Box(Modifier.padding(6.dp).size(30.dp).clip(CircleShape).background(Color(d.color)).border(2.dp, Line, CircleShape).clickable { colors = !colors })
+            Chip("Pincel", Ic.Brush, on = d.tool == 0) { Core.cmd("tool", 0) }
+            Chip("Misturar", Ic.Smudge, on = d.tool == 1) { Core.cmd("tool", 1) }
+            Chip("Borracha", Ic.Eraser, on = d.tool == 2) { Core.cmd("tool", 2) }
+            Chip("Pincéis", Ic.Diamond, onClick = { brushLibrary = true })
+            Row(
+                Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFFF0F1F5))
+                    .clickable { colors = !colors }.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(18.dp).clip(CircleShape).background(Color(d.color)).border(1.dp, Line, CircleShape))
+                Text("Cor", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
-    Surface(Modifier.align(Alignment.CenterStart).padding(start = 8.dp), shape = RoundedCornerShape(22.dp), color = Panel.copy(alpha = 0.94f), shadowElevation = 6.dp) {
-        Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(Modifier.align(Alignment.CenterStart).padding(start = 8.dp), shape = RoundedCornerShape(22.dp), color = Panel.copy(alpha = 0.96f), shadowElevation = 6.dp) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("TAMANHO", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             VSlider(sqrt(((d.size - 2f) / 198f).coerceIn(0f, 1f))) { Core.cmd("brushSize", 2f + 198f * it * it) }
+            Text("${d.size.toInt()} px", color = Ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            HorizontalDivider(Modifier.width(34.dp), color = Line)
+            Text("OPACIDADE", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             VSlider(((d.opacity - 0.05f) / 0.95f).coerceIn(0f, 1f)) { Core.cmd("brushOpacity", 0.05f + 0.95f * it) }
+            Text("${(d.opacity * 100).toInt()}%", color = Ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            HorizontalDivider(Modifier.width(34.dp), color = Line)
             IcBtn(Ic.Undo, { Core.cmd("undo") }, enabled = ui.canUndo)
             IcBtn(Ic.Redo, { Core.cmd("redo") }, enabled = ui.canRedo)
         }
     }
-    if (colors) ColorSheet(ui, Modifier.align(Alignment.TopEnd).padding(top = 66.dp, end = 10.dp))
+    if (colors) ColorSheet(ui, Modifier.align(Alignment.TopEnd).padding(top = 68.dp, end = 10.dp))
     if (brushLibrary) BrushLibraryDialog(d) { brushLibrary = false }
 }
 
@@ -382,12 +397,24 @@ private fun thumbBitmap(art: Int): ImageBitmap? {
 
 @Composable
 private fun FlipPanel(ui: Ui, tr: Transport) {
-    val c = ui.drawing ?: return
+    val c = ui.drawing
+    if (c == null) {
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = Panel) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Este projeto ainda não tem um flipbook.", color = Ink, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Button(onClick = { Core.cmd("startDraw") }) { Text("Criar flipbook") }
+            }
+        }
+        return
+    }
     var menu by remember { mutableStateOf(false) }
     var frameMenuAt by remember { mutableIntStateOf(-1) }
     var frameMenuTrack by remember { mutableIntStateOf(-1) }
-    val ls = rememberLazyListState()
-    LaunchedEffect(tr.drawLocal) { ls.animateScrollToItem(max(0, tr.drawLocal - 3)) }
+    val trackStates = remember(c.id, c.ftracks.size) { List(c.ftracks.size) { androidx.compose.foundation.lazy.LazyListState() } }
+    LaunchedEffect(tr.drawLocal, ui.draw.ft) {
+        trackStates.getOrNull(ui.draw.ft)?.animateScrollToItem(max(0, tr.drawLocal - 3))
+    }
     val cur = c.ftracks.getOrNull(ui.draw.ft)?.frames?.firstOrNull { tr.drawLocal >= it.start && tr.drawLocal < it.start + it.dur }
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = Panel, shadowElevation = 14.dp) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -428,7 +455,7 @@ private fun FlipPanel(ui: Ui, tr: Transport) {
                             Text(ft.name, color = if (ft.visible) Color.White else Muted, fontSize = 11.sp, maxLines = 1)
                         }
                         Spacer(Modifier.width(8.dp))
-                        LazyRow(state = ls, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LazyRow(state = trackStates[i], horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(c.dur) { local ->
                                 val fr = ft.frames.firstOrNull { local >= it.start && local < it.start + it.dur }
                                 val selected = i == ui.draw.ft && local == tr.drawLocal

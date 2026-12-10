@@ -46,7 +46,7 @@ fun Theater(onOpen: (String) -> Unit) {
     if (creating) {
         NewMovieDialog(onDismiss = { creating = false }) { name, w, h, fps ->
             creating = false
-            val path = String(nativeCreateMovie(name.toByteArray(), w, h, fps, false))
+            val path = String(nativeCreateMovie(name.toByteArray(), w, h, fps, true))
             if (path.isNotEmpty()) onOpen(path)
         }
     }

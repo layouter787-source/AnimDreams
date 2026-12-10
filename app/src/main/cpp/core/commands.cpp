@@ -110,7 +110,15 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
       if (!tid && !e.mv_->s.tracks.empty()) tid = e.mv_->s.tracks.front().id;
       return e.edit([&] {
         const Id id = addFlipbook(*e.mv_, tid, int(A(a, 1, e.playhead_.load())), int(A(a, 2)));
-        if (id) e.selContent_ = id;
+        if (id) {
+          e.selContent_ = id;
+          e.drawContent_ = id;
+          e.drawFt_ = 0;
+          e.drawLocal_ = 0;
+          e.stopPlayback();
+          e.space_ = Space::Draw;
+          e.resetView();
+        }
         return id != 0;
       });
     };
@@ -315,6 +323,45 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
     };
 
     // ---------- modo Desenho / Flipbook ----------
+    t["startDraw"] = [](Engine& e, S, R a) {
+      Content* c = e.selected();
+      if (!c || c->type != ContentType::Flipbook) {
+        c = nullptr;
+        for (auto& track : e.mv_->s.tracks) {
+          for (auto& candidate : track.contents) {
+            if (candidate.type == ContentType::Flipbook) { c = &candidate; break; }
+          }
+          if (c) break;
+        }
+      }
+      if (!c) {
+        Id created = 0;
+        const int at = std::max(0, e.playhead_.load());
+        const bool ok = e.edit([&] {
+          for (const auto& track : e.mv_->s.tracks) {
+            created = addFlipbook(*e.mv_, track.id, at, int(A(a, 0)));
+            if (created) break;
+          }
+          if (!created) {
+            const Id trackId = addTrack(*e.mv_);
+            created = addFlipbook(*e.mv_, trackId, at, int(A(a, 0)));
+          }
+          return created != 0;
+        });
+        if (!ok) return false;
+        c = findContent(*e.mv_, created);
+      }
+      if (!c || c->ftracks.empty()) return false;
+      e.stopPlayback();
+      e.drawContent_ = c->id;
+      e.selContent_ = c->id;
+      e.space_ = Space::Draw;
+      e.drawFt_ = std::clamp(e.drawFt_, 0, int(c->ftracks.size()) - 1);
+      e.drawLocal_ = e.localFrame(*c);
+      e.resetView();
+      e.bump();
+      return true;
+    };
     t["enterDraw"] = [](Engine& e, S, R a) {
       Content* c = findContent(*e.mv_, Id(A(a, 0)));
       if (!c) return false;
