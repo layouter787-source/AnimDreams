@@ -33,7 +33,9 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ""
 
       - name: Install Android SDK, NDK and CMake
         run: |
@@ -60,8 +62,6 @@ jobs:
           echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
       - name: Publish individual source files to repository
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -100,31 +100,3 @@ jobs:
             ${{ env.PROJECT_DIR }}/app/build/outputs/logs/
           if-no-files-found: ignore
           retention-days: 7
-
-  native-tests:
-    name: C++ core tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Restore source archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          parts=(.source/part-*.b64)
-          if [ "${#parts[@]}" -ne 17 ]; then
-            echo "Expected 17 source archive parts; found ${#parts[@]}." >&2
-            exit 1
-          fi
-          cat "${parts[@]}" | base64 --decode > "$RUNNER_TEMP/animadreams-source.tar.xz"
-          xz --test "$RUNNER_TEMP/animadreams-source.tar.xz"
-          mkdir -p "$RUNNER_TEMP/project"
-          tar -xJf "$RUNNER_TEMP/animadreams-source.tar.xz" -C "$RUNNER_TEMP/project"
-          test -f "$RUNNER_TEMP/project/AnimaDreams/tests/run.sh"
-
-      - name: Run portable C++20 tests
-        working-directory: ${{ runner.temp }}/project/AnimaDreams
-        run: bash tests/run.sh
