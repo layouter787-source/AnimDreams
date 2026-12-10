@@ -147,9 +147,11 @@ static void testEngine() {
   CHECK(e.command("brushSize", "", {30}));
   CHECK(e.command("audioAdd", "/tmp/test-audio.wav", {24, 36}));
   CHECK(e.stateJson().find("\\"audio\\":[{") != std::string::npos);
-  CHECK(e.command("audioMove", "", {2, 30}));
-  CHECK(e.command("audioGain", "", {2, 0.5}));
-  CHECK(e.command("audioDelete", "", {2}));
+  Id audioId = 0;
+  e.withMovie([&](Movie& m) { audioId = m.s.audioClips.back().id; });
+  CHECK(e.command("audioMove", "", {double(audioId), 30}));
+  CHECK(e.command("audioGain", "", {double(audioId), 0.5}));
+  CHECK(e.command("audioDelete", "", {double(audioId)}));
   CHECK(e.command("color", "", {double(0xFFFF0000u)}));
   // desenha um traço em uma célula vazia: cria o quadro automaticamente
   e.touch({0, 0, 500, 350, 1, 2});

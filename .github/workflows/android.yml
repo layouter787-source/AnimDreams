@@ -74,6 +74,10 @@ jobs:
             echo "Source files already match the repository."
           fi
 
+      - name: Run portable C++ core tests
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: bash tests/run.sh
+
       - name: Check native platform source syntax
         working-directory: ${{ env.PROJECT_DIR }}
         run: bash tests/check_platform.sh
