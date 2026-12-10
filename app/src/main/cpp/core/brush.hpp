@@ -68,4 +68,6 @@ class Stroke {
   void stampAt(Vec2 p, float pressure);
 };
 
+std::vector<std::uint32_t> renderBrushPreview(int preset, int width = 240, int height = 56);
+
 }  // namespace pd

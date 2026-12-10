@@ -132,3 +132,16 @@ JNI(jboolean, nativeExportMp4)(JNIEnv* env, jclass, jbyteArray path, jint kbps) 
   return g_engine && pd::exportMp4(*g_engine, fromJ(env, path), kbps) ? JNI_TRUE : JNI_FALSE;
 }
 JNI(jboolean, nativeSave)(JNIEnv*, jclass) { return g_engine && g_engine->saveMovie() ? JNI_TRUE : JNI_FALSE; }
+
+JNI(jintArray, nativeBrushPreview)(JNIEnv* env, jclass, jint preset) {
+  constexpr int width = 240;
+  constexpr int height = 56;
+  const auto pixels = pd::renderBrushPreview(int(preset), width, height);
+  if (pixels.empty()) return nullptr;
+  jintArray out = env->NewIntArray(jsize(pixels.size() + 1));
+  if (!out) return nullptr;
+  const jint w = width;
+  env->SetIntArrayRegion(out, 0, 1, &w);
+  env->SetIntArrayRegion(out, 1, jsize(pixels.size()), reinterpret_cast<const jint*>(pixels.data()));
+  return out;
+}

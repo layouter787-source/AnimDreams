@@ -241,4 +241,68 @@ std::vector<TileDelta> Stroke::takeDeltas() {
   return out;
 }
 
+std::vector<std::uint32_t> renderBrushPreview(int preset, int width, int height) {
+  width = std::clamp(width, 96, 480);
+  height = std::clamp(height, 24, 96);
+
+  // The library preview is rendered through the same Bitmap and Stroke path
+  // used by real drawing. Eraser/smudge are tools, not selectable paint presets.
+  const int maxPaintPreset = int(BrushPreset::SoftEraser) - 1;
+  preset = std::clamp(preset, 0, maxPaintPreset);
+
+  BrushParams params;
+  params.kind = BrushKind::Paint;
+  params.preset = BrushPreset(preset);
+  params.size = std::max(5.0f, float(height) * 0.23f);
+  params.opacity = 0.92f;
+  params.spacing = 0.09f;
+  params.pressureSize = 0.34f;
+  params.pressureOpacity = 0.12f;
+  params.smoothing = 0.35f;
+  params.stabilizer = StabilizerMode::Smoothing;
+  params.hardness = 0.82f;
+
+  // Small, intentional palette differences make each brush family readable.
+  if (preset == int(BrushPreset::Leaf) || preset == int(BrushPreset::Foliage) ||
+      preset == int(BrushPreset::Pine) || preset == int(BrushPreset::Grass)) {
+    params.color = {0.10f, 0.36f, 0.19f, 1.0f};
+    params.scatter = preset == int(BrushPreset::Foliage) || preset == int(BrushPreset::Grass) ? 0.12f : 0.0f;
+  } else if (preset == int(BrushPreset::Glow) || preset == int(BrushPreset::Neon) ||
+             preset == int(BrushPreset::Sparkle) || preset == int(BrushPreset::Star)) {
+    params.color = {0.12f, 0.35f, 0.78f, 1.0f};
+  } else if (preset == int(BrushPreset::Cloud) || preset == int(BrushPreset::Watercolor)) {
+    params.color = {0.18f, 0.42f, 0.62f, 1.0f};
+    params.opacity = 0.78f;
+  } else {
+    params.color = {0.075f, 0.085f, 0.11f, 1.0f};
+  }
+
+  Bitmap bitmap(width, height);
+  Stroke stroke(bitmap, params);
+  constexpr float pi = 3.14159265358979323846f;
+  const int samples = std::max(48, width / 3);
+  for (int i = 0; i <= samples; ++i) {
+    const float t = float(i) / float(samples);
+    const float x = 8.0f + t * float(width - 16);
+    const float wave = std::sin(t * 2.4f * pi) * float(height) * 0.16f +
+                       std::sin(t * 5.0f * pi) * float(height) * 0.035f;
+    const float y = float(height) * 0.5f + wave;
+    const float pressure = 0.42f + 0.58f * std::sin(t * pi);
+    stroke.add({x, y}, pressure);
+  }
+  stroke.finish();
+
+  std::vector<std::uint32_t> pixels(std::size_t(width) * std::size_t(height), 0);
+  std::uint8_t rgba[4]{};
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      bitmap.getPixel(x, y, rgba);
+      pixels[std::size_t(y) * std::size_t(width) + std::size_t(x)] =
+          (std::uint32_t(rgba[3]) << 24) | (std::uint32_t(rgba[0]) << 16) |
+          (std::uint32_t(rgba[1]) << 8) | std::uint32_t(rgba[2]);
+    }
+  }
+  return pixels;
+}
+
 }  // namespace pd

@@ -24,6 +24,7 @@ external fun nativeThumb(art: Int, height: Int): IntArray?
 external fun nativeExportPng(dir: ByteArray): Boolean
 external fun nativeExportMp4(path: ByteArray, kbps: Int): Boolean
 external fun nativeSave(): Boolean
+external fun nativeBrushPreview(preset: Int): IntArray?
 
 object Core {
     fun cmd(name: String, vararg a: Number): Boolean =

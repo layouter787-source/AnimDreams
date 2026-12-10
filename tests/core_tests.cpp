@@ -69,6 +69,18 @@ static void testBrush() {
   CHECK(px[3] == 0);
 }
 
+static void testBrushPreview() {
+  for (int preset = 0; preset < int(BrushPreset::SoftEraser); ++preset) {
+    const auto pixels = renderBrushPreview(preset, 120, 32);
+    CHECK(pixels.size() == 120u * 32u);
+    bool hasInk = false;
+    for (std::uint32_t pixel : pixels) {
+      if ((pixel >> 24) != 0) { hasInk = true; break; }
+    }
+    CHECK(hasInk);
+  }
+}
+
 static void testEdit() {
   Movie m; m.fps = 12;
   Id tr = addTrack(m);
@@ -205,7 +217,7 @@ static void testEngine() {
 }
 
 int main() {
-  testMathEasing(); testKeyframes(); testBrush(); testEdit(); testPerform(); testIo(); testEngine();
+  testMathEasing(); testKeyframes(); testBrush(); testBrushPreview(); testEdit(); testPerform(); testIo(); testEngine();
   std::printf("%d verificações, %d falhas\n", g_run, g_fail);
   return g_fail ? 1 : 0;
 }
