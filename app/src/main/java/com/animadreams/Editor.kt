@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,7 +54,12 @@ fun Editor(onExit: () -> Unit) {
     val context = LocalContext.current
     var pendingAudio by remember { mutableStateOf<Uri?>(null) }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { pendingAudio = it }
-    var ui by remember { mutableStateOf(Core.ui()) }
+    var ui by remember {
+        mutableStateOf(run {
+            Log.i("AMATCH_DIAG", "EDITOR: before initial Core.ui/nativeState")
+            Core.ui().also { Log.i("AMATCH_DIAG", "EDITOR: initial state received open=${it.open}, tracks=${it.tracks.size}") }
+        })
+    }
     var tr by remember { mutableStateOf(Transport()) }
     var selKey by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var selectedAudioId by remember { mutableIntStateOf(0) }

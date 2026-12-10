@@ -121,6 +121,7 @@ GlRenderer::~GlRenderer() {
 }
 
 void GlRenderer::setWindow(ANativeWindow* window) {
+  LOGI("DIAG renderer setWindow: %s", window ? "non-null" : "null");
   {
     std::scoped_lock lk(mu_);
     if (pending_ && pending_ != window) ANativeWindow_release(pending_);
@@ -153,8 +154,9 @@ void GlRenderer::loop() {
       if (windowChanged_) { changed = true; newWindow = pending_; pending_ = nullptr; windowChanged_ = false; }
     }
     if (changed) {
+      LOGI("DIAG renderer: window change received");
       termSurface();
-      if (newWindow && initEgl(newWindow)) { window_ = newWindow; engine_.setSurface(w_, h_); }
+      if (newWindow && initEgl(newWindow)) { LOGI("DIAG renderer: EGL/GL initialized %dx%d", w_, h_); window_ = newWindow; engine_.setSurface(w_, h_); }
       else if (newWindow) ANativeWindow_release(newWindow);
     }
     if (surf_ == EGL_NO_SURFACE) continue;
@@ -169,6 +171,7 @@ void GlRenderer::loop() {
 }
 
 bool GlRenderer::initEgl(ANativeWindow* window) {
+  LOGI("DIAG initEgl: starting");
   if (dpy_ == EGL_NO_DISPLAY) {
     dpy_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (dpy_ == EGL_NO_DISPLAY || !eglInitialize(dpy_, nullptr, nullptr)) { LOGE("eglInitialize falhou"); return false; }
@@ -189,7 +192,11 @@ bool GlRenderer::initEgl(ANativeWindow* window) {
   eglQuerySurface(dpy_, surf_, EGL_HEIGHT, &h);
   w_ = w;
   h_ = h;
-  if (!glReady_) glReady_ = initGl();
+  if (!glReady_) {
+    LOGI("DIAG initEgl: calling initGl");
+    glReady_ = initGl();
+    LOGI("DIAG initEgl: initGl result=%d", glReady_ ? 1 : 0);
+  }
   return glReady_;
 }
 
@@ -336,7 +343,7 @@ void GlRenderer::flush(const Batch& b) {
 }
 
 void GlRenderer::draw() {
-  ++frameNo_;
+  LOGI("DIAG renderer draw: entered");  ++frameNo_;
   const RenderSnapshot s = engine_.snapshot();
   w_ = std::max(1, s.surfaceW > 1 ? s.surfaceW : w_);
   h_ = std::max(1, s.surfaceH > 1 ? s.surfaceH : h_);

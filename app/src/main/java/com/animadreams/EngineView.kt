@@ -4,13 +4,21 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.util.Log
 
 // A SurfaceView só repassa superfície e toques; o desenho (OpenGL ES) acontece no C++.
 class EngineSurface(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
-    init { holder.addCallback(this) }
+    init { Log.i("AMATCH_DIAG", "SURFACE: EngineSurface constructed"); holder.addCallback(this) }
 
-    override fun surfaceCreated(holder: SurfaceHolder) = nativeSurfaceCreated(holder.surface)
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = nativeSurfaceChanged(width, height)
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        Log.i("AMATCH_DIAG", "SURFACE: before nativeSurfaceCreated")
+        nativeSurfaceCreated(holder.surface)
+        Log.i("AMATCH_DIAG", "SURFACE: nativeSurfaceCreated returned")
+    }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        Log.i("AMATCH_DIAG", "SURFACE: changed ${width}x${height}")
+        nativeSurfaceChanged(width, height)
+    }
     override fun surfaceDestroyed(holder: SurfaceHolder) = nativeSurfaceDestroyed()
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

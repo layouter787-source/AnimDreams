@@ -1,5 +1,7 @@
 package com.animadreams
 
+import android.util.Log
+
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -46,8 +48,16 @@ fun Theater(onOpen: (String) -> Unit, onCreated: (String) -> Unit) {
     if (creating) {
         NewMovieDialog(onDismiss = { creating = false }) { name, w, h, fps ->
             creating = false
-            val path = String(nativeCreateMovie(name.toByteArray(), w, h, fps, true))
-            if (path.isNotEmpty()) onCreated(path)
+            Log.i("AMATCH_DIAG", "CREATE: before nativeCreateMovie ${w}x${h} @${fps}fps")
+            val bytes = nativeCreateMovie(name.toByteArray(Charsets.UTF_8), w, h, fps, true)
+            Log.i("AMATCH_DIAG", "CREATE: nativeCreateMovie returned ${bytes.size} bytes")
+            val path = String(bytes, Charsets.UTF_8)
+            if (path.isNotEmpty()) {
+                Log.i("AMATCH_DIAG", "CREATE: path received; entering editor")
+                onCreated(path)
+            } else {
+                Log.e("AMATCH_DIAG", "CREATE: native engine returned an empty path")
+            }
         }
     }
     deleting?.let { m ->
