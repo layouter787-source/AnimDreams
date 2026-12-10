@@ -57,7 +57,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/project"
           tar -xJf "$RUNNER_TEMP/animadreams-source.tar.xz" -C "$RUNNER_TEMP/project"
           test -f "$RUNNER_TEMP/project/AnimaDreams/settings.gradle.kts"
-          rsync -a "$RUNNER_TEMP/project/AnimaDreams/" "$GITHUB_WORKSPACE/"
+          rsync -a --ignore-existing "$RUNNER_TEMP/project/AnimaDreams/" "$GITHUB_WORKSPACE/"
           test -f "$GITHUB_WORKSPACE/app/build.gradle.kts"
           echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
