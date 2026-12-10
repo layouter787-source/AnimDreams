@@ -236,6 +236,35 @@ int duplicateFrame(Movie& m, Content& c, int ft, int t) {
   return pos;
 }
 
+int insertFrameAt(Movie& m, Content& c, int ft, int t, Id art) {
+  if (ft < 0 || ft >= int(c.ftracks.size()) || t < 0 || t > c.dur) return -1;
+  FlipTrack& tr = c.ftracks[ft];
+  std::vector<Frame> rebuilt;
+  rebuilt.reserve(tr.frames.size() + 2);
+  for (const Frame& f : tr.frames) {
+    if (f.start >= t) {
+      Frame shifted = f;
+      shifted.start += 1;
+      rebuilt.push_back(shifted);
+    } else if (f.start < t && f.start + f.dur > t) {
+      Frame left = f;
+      left.dur = t - f.start;
+      if (left.dur > 0) rebuilt.push_back(left);
+      Frame right = f;
+      right.start = t + 1;
+      right.dur = f.start + f.dur - t;
+      if (right.dur > 0) rebuilt.push_back(right);
+    } else {
+      rebuilt.push_back(f);
+    }
+  }
+  rebuilt.push_back(Frame{t, 1, art ? art : m.newArt()});
+  std::sort(rebuilt.begin(), rebuilt.end(), [](const Frame& a, const Frame& b) { return a.start < b.start; });
+  tr.frames = std::move(rebuilt);
+  ++c.dur;
+  return t;
+}
+
 bool deleteFrame(Content& c, int ft, int t) {
   if (ft < 0 || ft >= int(c.ftracks.size())) return false;
   FlipTrack& tr = c.ftracks[ft];
