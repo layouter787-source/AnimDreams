@@ -57,7 +57,7 @@ fun Editor(onExit: () -> Unit) {
     var tr by remember { mutableStateOf(Transport()) }
     var selKey by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var selectedAudioId by remember { mutableIntStateOf(0) }
-    var panelH by remember { mutableStateOf(320.dp) }
+    var panelH by remember { mutableStateOf(260.dp) }
     LaunchedEffect(Unit) {
         while (true) {
             if (nativeVersion() != ui.version) ui = Core.ui()
@@ -176,10 +176,9 @@ private fun BoxScope.StageBar(ui: Ui, tr: Transport, onExit: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill {
-            IcBtn(Ic.Back, onExit)
-            Text(ui.name, color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 14.dp))
+            IcBtn(Ic.Back, onExit, box = 38.dp)
         }
-        Chip("Desenhar", Ic.Brush, on = true) { Core.cmd("startDraw") }
+        IcBtn(Ic.Brush, { Core.cmd("startDraw") }, box = 38.dp, tint = Accent)
         Spacer(Modifier.weight(1f))
         Pill {
             IcBtn(Ic.Undo, { Core.cmd("undo") }, enabled = ui.canUndo)
@@ -237,10 +236,10 @@ private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey:
             Box(Modifier.fillMaxWidth().padding(bottom = 10.dp), Alignment.Center) {
                 Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFFF0F1F5)) {
                     Row(Modifier.padding(4.dp)) {
-                        listOf("Compose", "Perform", "Keyframe").forEachIndexed { i, t ->
+                        listOf(Ic.Layers, Ic.Movie, Ic.Diamond).forEachIndexed { i, ic ->
                             val on = ui.mode == i
-                            Box(Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) Accent else Color.Transparent).clickable { Core.cmd("mode", i) }.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                Text(t, color = if (on) Color.White else Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(if (on) Accent else Color.Transparent).clickable { Core.cmd("mode", i) }, Alignment.Center) {
+                                Ico(ic, tint = if (on) Color.White else Ink, size = 19.dp)
                             }
                         }
                     }
@@ -306,12 +305,12 @@ private fun ContextBar(ui: Ui, selKey: Pair<Int, Int>?, onKey: (Pair<Int, Int>?)
 @Composable
 private fun VSlider(value: Float, onChange: (Float) -> Unit) {
     Canvas(
-        Modifier.width(40.dp).height(104.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFFEAECF1))
+        Modifier.width(28.dp).height(82.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFEAECF1))
             .pointerInput(Unit) { detectVerticalDragGestures { ch, _ -> onChange(1f - (ch.position.y / size.height).coerceIn(0f, 1f)); ch.consume() } }
             .pointerInput(Unit) { detectTapGestures { onChange(1f - (it.y / size.height).coerceIn(0f, 1f)) } },
     ) {
-        val th = 22.dp.toPx()
-        drawRoundRect(Ink, Offset(4.dp.toPx(), 4.dp.toPx() + (1f - value) * (size.height - th - 8.dp.toPx())), Size(size.width - 8.dp.toPx(), th), CornerRadius(11.dp.toPx()))
+        val th = 18.dp.toPx()
+        drawRoundRect(Ink, Offset(3.dp.toPx(), 3.dp.toPx() + (1f - value) * (size.height - th - 6.dp.toPx())), Size(size.width - 6.dp.toPx(), th), CornerRadius(9.dp.toPx()))
     }
 }
 
@@ -320,43 +319,55 @@ private fun BoxScope.DrawOverlay(ui: Ui) {
     var colors by remember { mutableStateOf(false) }
     var brushLibrary by remember { mutableStateOf(false) }
     val d = ui.draw
-    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+
+    Row(
+        Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Pill {
-            IcBtn(Ic.Back, { Core.cmd("exitDraw") })
-            Text("Flipbook", color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 12.dp))
+            IcBtn(Ic.Back, { Core.cmd("exitDraw") }, box = 38.dp)
         }
         Spacer(Modifier.weight(1f))
         Pill {
-            Chip("Pincel", Ic.Brush, on = d.tool == 0) { Core.cmd("tool", 0) }
-            Chip("Misturar", Ic.Smudge, on = d.tool == 1) { Core.cmd("tool", 1) }
-            Chip("Borracha", Ic.Eraser, on = d.tool == 2) { Core.cmd("tool", 2) }
-            Chip("Pincéis", Ic.Diamond, onClick = { brushLibrary = true })
-            Row(
-                Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFFF0F1F5))
-                    .clickable { colors = !colors }.padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(Modifier.size(18.dp).clip(CircleShape).background(Color(d.color)).border(1.dp, Line, CircleShape))
-                Text("Cor", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            IcBtn(
+                Ic.Brush,
+                { if (d.tool == 0) brushLibrary = true else Core.cmd("tool", 0) },
+                tint = if (d.tool == 0) Accent else Ink,
+                box = 38.dp,
+            )
+            IcBtn(Ic.Smudge, { Core.cmd("tool", 1) }, tint = if (d.tool == 1) Accent else Ink, box = 38.dp)
+            IcBtn(Ic.Eraser, { Core.cmd("tool", 2) }, tint = if (d.tool == 2) Accent else Ink, box = 38.dp)
+            Box(
+                Modifier.padding(horizontal = 5.dp).size(25.dp).clip(CircleShape)
+                    .background(Color(d.color)).border(2.dp, Line, CircleShape)
+                    .clickable { colors = !colors }
+            )
+        }
+    }
+
+    Surface(
+        Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = Panel.copy(alpha = 0.92f),
+        shadowElevation = 4.dp,
+    ) {
+        Column(
+            Modifier.padding(5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            VSlider(sqrt(((d.size - 2f) / 198f).coerceIn(0f, 1f))) {
+                Core.cmd("brushSize", 2f + 198f * it * it)
             }
+            VSlider(((d.opacity - 0.05f) / 0.95f).coerceIn(0f, 1f)) {
+                Core.cmd("brushOpacity", 0.05f + 0.95f * it)
+            }
+            IcBtn(Ic.Undo, { Core.cmd("undo") }, enabled = ui.canUndo, box = 34.dp)
+            IcBtn(Ic.Redo, { Core.cmd("redo") }, enabled = ui.canRedo, box = 34.dp)
         }
     }
-    Surface(Modifier.align(Alignment.CenterStart).padding(start = 8.dp), shape = RoundedCornerShape(22.dp), color = Panel.copy(alpha = 0.96f), shadowElevation = 6.dp) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("TAMANHO", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            VSlider(sqrt(((d.size - 2f) / 198f).coerceIn(0f, 1f))) { Core.cmd("brushSize", 2f + 198f * it * it) }
-            Text("${d.size.toInt()} px", color = Ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            HorizontalDivider(Modifier.width(34.dp), color = Line)
-            Text("OPACIDADE", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            VSlider(((d.opacity - 0.05f) / 0.95f).coerceIn(0f, 1f)) { Core.cmd("brushOpacity", 0.05f + 0.95f * it) }
-            Text("${(d.opacity * 100).toInt()}%", color = Ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            HorizontalDivider(Modifier.width(34.dp), color = Line)
-            IcBtn(Ic.Undo, { Core.cmd("undo") }, enabled = ui.canUndo)
-            IcBtn(Ic.Redo, { Core.cmd("redo") }, enabled = ui.canRedo)
-        }
-    }
-    if (colors) ColorSheet(ui, Modifier.align(Alignment.TopEnd).padding(top = 68.dp, end = 10.dp))
+
+    if (colors) ColorSheet(ui, Modifier.align(Alignment.TopEnd).padding(top = 58.dp, end = 8.dp))
     if (brushLibrary) BrushLibraryDialog(d) { brushLibrary = false }
 }
 
@@ -377,13 +388,9 @@ private fun ColorSheet(ui: Ui, modifier: Modifier) {
                     })
                 }
             }
-            Text("Matiz", color = Muted, fontSize = 11.sp)
             Slider(h, { h = it; push() }, valueRange = 0f..360f, colors = sc)
-            Text("Saturação", color = Muted, fontSize = 11.sp)
             Slider(s, { s = it; push() }, colors = sc)
-            Text("Brilho", color = Muted, fontSize = 11.sp)
             Slider(v, { v = it; push() }, colors = sc)
-            Text("Dureza", color = Muted, fontSize = 11.sp)
             Slider(ui.draw.hardness, { Core.cmd("brushHardness", it) }, colors = sc)
         }
     }
@@ -401,9 +408,9 @@ private fun FlipPanel(ui: Ui, tr: Transport) {
     if (c == null) {
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = Panel) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Este projeto ainda não tem um flipbook.", color = Ink, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                Button(onClick = { Core.cmd("startDraw") }) { Text("Criar flipbook") }
+                IcBtn(Ic.Plus, { Core.cmd("startDraw") }, tint = Accent, box = 44.dp)
+                Spacer(Modifier.weight(1f))
             }
         }
         return
@@ -419,7 +426,7 @@ private fun FlipPanel(ui: Ui, tr: Transport) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = Panel, shadowElevation = 14.dp) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ Core.cmd("play", if (tr.playing) 0 else 1) }) { Text(if (tr.playing) "Pause" else "Play", color = Ink, fontWeight = FontWeight.Bold) }
+                IcBtn(if (tr.playing) Ic.Pause else Ic.Play, { Core.cmd("play", if (tr.playing) 0 else 1) }, box = 36.dp)
                 IcBtn(Ic.Prev, { Core.cmd("seek", tr.drawLocal - 1) })
                 IcBtn(Ic.Next, { Core.cmd("seek", tr.drawLocal + 1) })
                 Text("${tr.drawLocal + 1}/${c.dur}", color = Muted, fontSize = 12.sp)
@@ -445,14 +452,13 @@ private fun FlipPanel(ui: Ui, tr: Transport) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val col = TrackColors[i % TrackColors.size]
                         Row(
-                            Modifier.width(96.dp).clip(RoundedCornerShape(16.dp)).background(if (ft.visible) col else Color(0xFFF0F1F5))
+                            Modifier.width(38.dp).clip(RoundedCornerShape(12.dp)).background(if (ft.visible) col else Color(0xFFF0F1F5))
                                 .clickable { Core.cmd("drawFt", i) }.padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Color.White).border(1.dp, Line, RoundedCornerShape(4.dp)).clickable { Core.cmd("ftVisible", i, if (ft.visible) 0 else 1) }, Alignment.Center) {
                                 if (ft.visible) Ico(Ic.Check, tint = Ink, size = 12.dp)
                             }
-                            Text(ft.name, color = if (ft.visible) Color.White else Muted, fontSize = 11.sp, maxLines = 1)
                         }
                         Spacer(Modifier.width(8.dp))
                         LazyRow(state = trackStates[i], horizontalArrangement = Arrangement.spacedBy(4.dp)) {
