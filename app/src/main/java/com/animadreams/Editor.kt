@@ -56,6 +56,7 @@ fun Editor(onExit: () -> Unit) {
     var ui by remember { mutableStateOf(Core.ui()) }
     var tr by remember { mutableStateOf(Transport()) }
     var selKey by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var selectedAudioId by remember { mutableIntStateOf(0) }
     var panelH by remember { mutableStateOf(320.dp) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -128,13 +129,16 @@ fun Editor(onExit: () -> Unit) {
             players.forEach { (_, player) -> runCatching { player.stop() }; player.release() }
         }
     }
+    LaunchedEffect(ui.audioClips) {
+        if (selectedAudioId != 0 && ui.audioClips.none { it.id == selectedAudioId }) selectedAudioId = 0
+    }
     BackHandler { if (ui.space == 1) Core.cmd("exitDraw") else onExit() }
     Column(Modifier.fillMaxSize().background(Bg).systemBarsPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView({ EngineSurface(it) }, Modifier.fillMaxSize())
             if (ui.space == 0) StageBar(ui, tr, onExit) else DrawOverlay(ui)
         }
-        if (ui.space == 0) TimelinePanel(ui, tr, selKey, { selKey = it }, panelH, { panelH = it }, onAddAudio = { audioPicker.launch(arrayOf("audio/*")) })
+        if (ui.space == 0) TimelinePanel(ui, tr, selKey, { selKey = it }, selectedAudioId, { selectedAudioId = it ?: 0 }, panelH, { panelH = it }, onAddAudio = { audioPicker.launch(arrayOf("audio/*")) })
         else FlipPanel(ui, tr)
     }
 }
@@ -193,7 +197,7 @@ private fun BoxScope.StageBar(ui: Ui, tr: Transport, onExit: () -> Unit) {
 }
 
 @Composable
-private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey: (Pair<Int, Int>?) -> Unit, h: Dp, setH: (Dp) -> Unit, onAddAudio: () -> Unit) {
+private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey: (Pair<Int, Int>?) -> Unit, selectedAudioId: Int, onAudioSelect: (Int?) -> Unit, h: Dp, setH: (Dp) -> Unit, onAddAudio: () -> Unit) {
     var ppf by remember { mutableFloatStateOf(14f) }
     var lasso by remember { mutableStateOf(false) }
     var create by remember { mutableStateOf(false) }
@@ -227,8 +231,8 @@ private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey:
                     }
                 }
             }
-            Box(Modifier.weight(1f)) { Timeline(ui, tr, ppf, lasso, selKey, onKey) }
-            ContextBar(ui, selKey, onKey)
+            Box(Modifier.weight(1f)) { Timeline(ui, tr, ppf, lasso, selKey, onKey, selectedAudioId, onAudioSelect) }
+            ContextBar(ui, selKey, onKey, selectedAudioId, onAudioSelect)
             Box(Modifier.fillMaxWidth().padding(bottom = 10.dp), Alignment.Center) {
                 Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFFF0F1F5)) {
                     Row(Modifier.padding(4.dp)) {
@@ -246,12 +250,19 @@ private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey:
 }
 
 @Composable
-private fun ContextBar(ui: Ui, selKey: Pair<Int, Int>?, onKey: (Pair<Int, Int>?) -> Unit) {
+private fun ContextBar(ui: Ui, selKey: Pair<Int, Int>?, onKey: (Pair<Int, Int>?) -> Unit, selectedAudioId: Int, onAudioSelect: (Int?) -> Unit) {
     val sel = ui.selected
+    val audio = ui.audioClips.firstOrNull { it.id == selectedAudioId }
     val any = sel != null || ui.multi.isNotEmpty()
     val sliderColors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        when (ui.mode) {
+        if (audio != null) {
+            Text(audio.name, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("Ganho", color = Muted, fontSize = 11.sp)
+            Slider(audio.gain, { Core.cmd("audioGain", audio.id, it) }, Modifier.width(140.dp), valueRange = 0f..2f, colors = sliderColors)
+            Chip("Apagar áudio", Ic.Trash) { Core.cmd("audioDelete", audio.id); onAudioSelect(null) }
+            Chip("Fechar", onClick = { onAudioSelect(null) })
+        } else when (ui.mode) {
             0 -> {
                 if (sel?.type == 0) Chip("Edit", Ic.Pencil, on = true) { Core.cmd("enterDraw", sel.id) }
                 Chip("Duplicate", Ic.Copy, enabled = sel != null) { Core.cmd("dupContent", sel?.id ?: 0) }

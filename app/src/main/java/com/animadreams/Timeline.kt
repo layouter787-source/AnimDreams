@@ -37,7 +37,8 @@ private val KeyNames = listOf("Move & Scale", "Opacity", "Gaussian Blur", "HSB")
 @Composable
 fun Timeline(
     ui: Ui, tr: Transport, ppfDp: Float, lassoOn: Boolean, selKey: Pair<Int, Int>?,
-    onKey: (Pair<Int, Int>?) -> Unit, modifier: Modifier = Modifier,
+    onKey: (Pair<Int, Int>?) -> Unit,
+    selectedAudioId: Int = 0, onAudioSelect: (Int?) -> Unit = {}, modifier: Modifier = Modifier,
 ) {
     val d = LocalDensity.current.density
     val ppf = ppfDp * d
@@ -116,7 +117,7 @@ fun Timeline(
                     ch.consume()
                     if (acc.getDistance() > 8f * d) moved = true
                     when {
-                        inRuler -> Core.cmd("seek", frameAt(ch.position.x))
+                        inRuler -> { onAudioSelect(null); Core.cmd("seek", frameAt(ch.position.x)) }
                         lassoOn -> lasso = lasso + ch.position
                         ah != null && moved -> audioDst = AudioDragS(ah.id, (acc.x / ppf).roundToInt())
                         h != null && moved -> dst = DragS(h.c.id, h.mode, (acc.x / ppf).roundToInt(), rowAt(ch.position.y)?.index ?: h.row.index)
@@ -132,6 +133,7 @@ fun Timeline(
                     }
                     Core.cmd("multiLasso", *pts.toTypedArray())
                 } else if (ad != null && ah != null) {
+                    onAudioSelect(ad.id)
                     Core.cmd("audioMove", ad.id, max(0, ah.start + ad.dF))
                 } else if (dg != null && h != null) {
                     val c = h.c
@@ -144,9 +146,9 @@ fun Timeline(
                 } else if (!moved && !inRuler && !lassoOn) {
                     when {
                         kh != null -> { onKey(kh); Core.cmd("seek", (selC?.start ?: 0) + kh.second) }
-                        ah != null -> Core.cmd("seek", ah.start)
-                        h != null -> { Core.cmd("selectContent", h.c.id); onKey(null) }
-                        else -> { Core.cmd("selectContent", 0); Core.cmd("seek", frameAt(start.x)); onKey(null) }
+                        ah != null -> { onAudioSelect(ah.id); Core.cmd("seek", ah.start) }
+                        h != null -> { onAudioSelect(null); Core.cmd("selectContent", h.c.id); onKey(null) }
+                        else -> { onAudioSelect(null); Core.cmd("selectContent", 0); Core.cmd("seek", frameAt(start.x)); onKey(null) }
                     }
                 }
                 dst = null
@@ -205,7 +207,8 @@ fun Timeline(
             val x = start * ppf - scrollX
             val width = max(1, clip.dur) * ppf
             val top = ay + 13f * d
-            drawRoundRect(Color(0xFF2D9C87), Offset(x, top), Size(width, 25f * d), CornerRadius(6f * d))
+            drawRoundRect(if (clip.id == selectedAudioId) Color(0xFF166D60) else Color(0xFF2D9C87), Offset(x, top), Size(width, 25f * d), CornerRadius(6f * d))
+            if (clip.id == selectedAudioId) drawRoundRect(Accent, Offset(x, top), Size(width, 25f * d), CornerRadius(6f * d), style = Stroke(2f * d))
             drawText(tm, clip.name, Offset(x + 6f * d, top + 4f * d), TextStyle(color = Color.White, fontSize = 10.sp), maxLines = 1, size = Size(max(8f, width - 10f * d), 18f * d))
         }
         // régua
