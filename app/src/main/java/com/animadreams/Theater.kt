@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun Theater(onOpen: (String) -> Unit) {
+fun Theater(onOpen: (String) -> Unit, onCreated: (String) -> Unit) {
     var movies by remember { mutableStateOf(Core.movies()) }
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<MovieItem?>(null) }
@@ -47,7 +47,7 @@ fun Theater(onOpen: (String) -> Unit) {
         NewMovieDialog(onDismiss = { creating = false }) { name, w, h, fps ->
             creating = false
             val path = String(nativeCreateMovie(name.toByteArray(), w, h, fps, true))
-            if (path.isNotEmpty()) onOpen(path)
+            if (path.isNotEmpty()) onCreated(path)
         }
     }
     deleting?.let { m ->

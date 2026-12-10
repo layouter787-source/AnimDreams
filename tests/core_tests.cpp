@@ -143,6 +143,7 @@ static void testEngine() {
   CHECK(st.find("\"Flipbook\"") != std::string::npos);
   Id cid = 0;
   e.withMovie([&](Movie& m) { cid = m.s.tracks[0].contents[0].id; });
+  CHECK(st.find("\"space\":0") != std::string::npos);
   CHECK(e.command("enterDraw", "", {double(cid)}));
   CHECK(e.command("brushSize", "", {30}));
   CHECK(e.command("audioAdd", "/tmp/test-audio.wav", {24, 36}));
@@ -199,6 +200,7 @@ static void testEngine() {
   CHECK(e.saveMovie());
   Engine e2(dir);
   CHECK(e2.openMovie(path));
+  CHECK(e2.stateJson().find("\"space\":0") != std::string::npos);
   CHECK(e2.stateJson().find("\"Teste\"") != std::string::npos);
   CHECK(e2.listMoviesJson().find("Teste") != std::string::npos);
   e.closeMovie();

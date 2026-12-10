@@ -90,7 +90,7 @@ std::string Engine::createMovie(const std::string& name, int w, int h, int fps, 
   path_ = path;
   hist_.clear();
   mode_ = Mode::Compose;
-  space_ = initialFlipbook ? Space::Draw : Space::Stage;
+  space_ = Space::Stage;
   selContent_ = initialFlipbook;
   multi_.clear();
   drawContent_ = initialFlipbook;
@@ -118,7 +118,7 @@ bool Engine::openMovie(const std::string& path) {
     if (firstFlipbook) break;
   }
   mode_ = Mode::Compose;
-  space_ = firstFlipbook ? Space::Draw : Space::Stage;
+  space_ = Space::Stage;
   selContent_ = firstFlipbook;
   multi_.clear();
   drawContent_ = firstFlipbook;

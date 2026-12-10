@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App() {
     var screen by remember { mutableIntStateOf(0) }
-    if (screen == 0) Theater(onOpen = { path -> if (nativeOpenMovie(path.toByteArray())) screen = 1 })
-    else Editor(onExit = { nativeCloseMovie(); screen = 0 })
+    if (screen == 0) Theater(
+        onOpen = { path -> if (nativeOpenMovie(path.toByteArray())) screen = 1 },
+        onCreated = { screen = 1 },
+    ) else Editor(onExit = { nativeCloseMovie(); screen = 0 })
 }
