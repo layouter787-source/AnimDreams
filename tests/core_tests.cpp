@@ -106,7 +106,7 @@ static void testEdit() {
   Id right = splitContent(m, fb, 3);
   CHECK(right != 0 && findContent(m, fb)->dur == 3 && findContent(m, right)->start == 3);
   CHECK(moveContent(m, right, 30, tr) && findContent(m, right)->start == 30);
-  CHECK(!moveContent(m, right, 3, tr));
+  CHECK(!moveContent(m, right, 2, tr));  // sobrepõe o clip anterior
   Id dup = duplicateContent(m, fb);
   CHECK(dup != 0 && findContent(m, dup)->start >= findContent(m, fb)->end());
   CHECK(deleteContent(m, dup));
