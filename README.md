@@ -49,3 +49,9 @@ clipping, grupos · curvas bezier de keyframe · keyframes por parâmetro separa
 - Núcleo C++20: compilado e testado no PC (73 verificações com ASan/UBSan; PNG validado com PIL; JSON validado com Python).
 - Código Android em C++ (JNI/EGL/GLES/MediaCodec): só checado contra headers stub — **não rodou em aparelho**.
 - Kotlin/Compose e Gradle: **não compilados** aqui. Se algum erro aparecer no Sync/Build, copie a mensagem.
+
+## Biblioteca de pincéis — preview nativo
+
+A biblioteca não tem um motor de desenho independente. Cada miniatura é gerada por uma instância temporária de `Bitmap` e pela mesma classe `Stroke` de `core/brush.cpp` usada no desenho do canvas. O resultado RGBA é entregue à interface por JNI; Compose apenas apresenta a imagem. Os previews abrangem os 19 presets de pintura, sem colocar borracha ou mistura no catálogo.
+
+O teste `testBrushPreview` verifica se cada preset produz uma imagem válida com pixels visíveis.
