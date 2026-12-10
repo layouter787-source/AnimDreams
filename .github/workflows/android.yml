@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-${{ github.ref }}
@@ -40,7 +40,7 @@ jobs:
           yes | sdkmanager --licenses >/dev/null
           sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
 
-      - name: Restore project source archive
+      - name: Restore source archive and materialize project
         shell: bash
         run: |
           set -euo pipefail
@@ -55,7 +55,24 @@ jobs:
           mkdir -p "$RUNNER_TEMP/project"
           tar -xJf "$RUNNER_TEMP/animadreams-source.tar.xz" -C "$RUNNER_TEMP/project"
           test -f "$RUNNER_TEMP/project/AnimaDreams/settings.gradle.kts"
-          echo "PROJECT_DIR=$RUNNER_TEMP/project/AnimaDreams" >> "$GITHUB_ENV"
+          rsync -a "$RUNNER_TEMP/project/AnimaDreams/" "$GITHUB_WORKSPACE/"
+          test -f "$GITHUB_WORKSPACE/app/build.gradle.kts"
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Publish individual source files to repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Materialize AnimaDreams source files [skip ci]"
+            git push origin HEAD:main
+          else
+            echo "Source files already match the repository."
+          fi
 
       - name: Check native platform source syntax
         working-directory: ${{ env.PROJECT_DIR }}
@@ -92,7 +109,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Restore project source archive
+      - name: Restore source archive
         shell: bash
         run: |
           set -euo pipefail
