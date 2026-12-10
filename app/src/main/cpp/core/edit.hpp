@@ -24,6 +24,7 @@ const Frame* frameAt(const FlipTrack& tr, int t);
 Id ensureFrameAt(Movie& m, Content& c, int ft, int t);  // cria quadro em branco (dur 1) se a célula está vazia
 int addFrame(Movie& m, Content& c, int ft, int t);       // devolve o novo tempo
 int duplicateFrame(Movie& m, Content& c, int ft, int t);
+int insertFrameAt(Movie& m, Content& c, int ft, int t, Id art);
 bool deleteFrame(Content& c, int ft, int t);
 bool clearFrame(Movie& m, Content& c, int ft, int t);    // troca por arte vazia (desfazível)
 bool splitFrame(Movie& m, Content& c, int ft, int t);
