@@ -17,7 +17,8 @@ data class ContentS(
 data class TrackS(val id: Int, val name: String, val visible: Boolean, val contents: List<ContentS>)
 data class DrawS(
     val content: Int, val ft: Int, val tool: Int, val size: Float, val opacity: Float, val hardness: Float,
-    val color: Int, val onionOn: Boolean,
+    val color: Int, val onionOn: Boolean, val streamline: Float = 0.35f,
+    val stabilizer: Int = 1, val ropeLength: Float = 24f, val preset: Int = 0,
 )
 data class Ui(
     val open: Boolean = false, val name: String = "", val fps: Int = 12, val w: Int = 1920, val h: Int = 1080,
@@ -63,7 +64,9 @@ fun parseUi(json: String, version: Long): Ui {
         o.getJSONArray("multi").let { a -> List(a.length()) { a.getInt(it) }.toSet() },
         o.getBoolean("canUndo"), o.getBoolean("canRedo"), o.getBoolean("clip"), o.getDouble("motionFilter").toFloat(), tracks,
         DrawS(d.getInt("content"), d.getInt("ft"), d.getInt("tool"), d.getDouble("size").toFloat(), d.getDouble("opacity").toFloat(),
-            d.getDouble("hardness").toFloat(), d.getLong("color").toInt(), d.getBoolean("onionOn")),
+            d.getDouble("hardness").toFloat(), d.getLong("color").toInt(), d.getBoolean("onionOn"),
+            d.optDouble("streamline", 0.35).toFloat(), d.optInt("stabilizer", 1),
+            d.optDouble("ropeLength", 24.0).toFloat(), d.optInt("preset", 0)),
         version,
     )
 }
