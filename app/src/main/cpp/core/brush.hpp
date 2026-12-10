@@ -1,0 +1,61 @@
+#pragma once
+// Motor de pincel: suavização (streamline), espaçamento, pressão, buffer de traço
+// (a opacidade do pincel não acumula entre carimbos do mesmo traço) e deltas para desfazer.
+#include <unordered_map>
+#include <vector>
+
+#include "bitmap.hpp"
+#include "math.hpp"
+
+namespace pd {
+
+enum class BrushKind : std::uint8_t { Paint, Smudge, Erase };
+
+struct BrushParams {
+  BrushKind kind{BrushKind::Paint};
+  float size{14};              // diâmetro em px do canvas
+  float opacity{1};            // 0..1 (opacidade do traço)
+  float hardness{0.85f};       // 0 = macio, 1 = duro
+  float spacing{0.1f};         // fração do diâmetro
+  float pressureSize{0.65f};   // quanto a pressão afeta o tamanho
+  float pressureOpacity{0.0f}; // quanto a pressão afeta a opacidade
+  float streamline{0.35f};     // 0 = sem suavização
+  Color color{0.08f, 0.08f, 0.1f, 1.0f};
+};
+
+struct TileDelta {
+  int tx{}, ty{};
+  std::vector<std::uint8_t> before;  // vazio = tile não existia
+  std::vector<std::uint8_t> after;   // vazio = tile ficou vazio/removido
+};
+
+class Stroke {
+ public:
+  Stroke(Bitmap& bm, const BrushParams& p);
+  void add(Vec2 pos, float pressure);
+  void finish();
+  void cancel();  // desfaz tudo que este traço pintou
+  std::vector<TileDelta> takeDeltas();
+  bool touchedAnything() const { return !touched_.empty(); }
+
+ private:
+  struct Touched {
+    std::vector<std::uint8_t> before;
+    bool existed{false};
+    std::vector<std::uint8_t> mask;
+  };
+  Bitmap& bm_;
+  BrushParams p_;
+  std::unordered_map<int, Touched> touched_;
+  bool started_{false};
+  Vec2 smooth_{}, ctrl_{}, mid_{};
+  float pr_{1}, carry_{0};
+  float smudge_[4]{};
+  bool smudgeInit_{false};
+
+  Touched* touch(int tx, int ty);
+  void segment(Vec2 a, Vec2 c, Vec2 b, float p0, float p1);
+  void stampAt(Vec2 p, float pressure);
+};
+
+}  // namespace pd

@@ -1,0 +1,441 @@
+// Tabela de comandos (Kotlin -> núcleo) e serialização do estado (núcleo -> Kotlin).
+#include <algorithm>
+
+#include "engine.hpp"
+#include "json_writer.hpp"
+
+namespace pd {
+namespace {
+
+double A(const Args& a, std::size_t i, double def = 0.0) { return i < a.size() ? a[i] : def; }
+
+Params keyParams(const Args& a, std::size_t from) {
+  Params p{};
+  for (std::size_t i = 0; i < p.size(); ++i) p[i] = float(A(a, from + i));
+  return p;
+}
+
+}  // namespace
+
+const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
+  static const std::unordered_map<std::string, Cmd> table = [] {
+    std::unordered_map<std::string, Cmd> t;
+    using S = const std::string&;
+    using R = const Args&;
+
+    // ---------- transporte / modos ----------
+    t["play"] = [](Engine& e, S, R a) {
+      if (!e.mv_ || e.perfDown_) return false;
+      if (A(a, 0, 1) > 0.5) {
+        e.playing_ = true;
+        e.acc_ = 0;
+        if (e.space_ == Space::Stage && e.playhead_ >= e.mv_->duration() - 1) e.setPlayhead(0);
+      } else {
+        e.stopPlayback();
+      }
+      e.bump(false);
+      return true;
+    };
+    t["seek"] = [](Engine& e, S, R a) {
+      if (!e.mv_) return false;
+      if (e.space_ == Space::Draw) {
+        if (Content* c = e.drawing()) e.drawLocal_ = std::clamp(int(A(a, 0)), 0, std::max(0, c->dur - 1));
+      } else {
+        e.setPlayhead(int(A(a, 0)));
+      }
+      e.bump(false);
+      return true;
+    };
+    t["mode"] = [](Engine& e, S, R a) { e.mode_ = Mode(std::clamp(int(A(a, 0)), 0, 2)); e.bump(); return true; };
+    t["motionFilter"] = [](Engine& e, S, R a) { e.motionFilter_ = clamp01(float(A(a, 0))); e.bump(); return true; };
+    t["resetView"] = [](Engine& e, S, R) { e.resetView(); return true; };
+    t["undo"] = [](Engine& e, S, R) {
+      if (!e.mv_ || e.perfDown_) return false;
+      const bool ok = e.hist_.undo(*e.mv_);
+      if (!e.selected()) e.selContent_ = 0;
+      e.bump();
+      return ok;
+    };
+    t["redo"] = [](Engine& e, S, R) {
+      if (!e.mv_ || e.perfDown_) return false;
+      const bool ok = e.hist_.redo(*e.mv_);
+      if (!e.selected()) e.selContent_ = 0;
+      e.bump();
+      return ok;
+    };
+    t["save"] = [](Engine& e, S, R) { return e.saveLocked(false); };
+
+    // ---------- timeline ----------
+    t["addTrack"] = [](Engine& e, S, R a) { return e.edit([&] { return addTrack(*e.mv_, int(A(a, 0, -1))) != 0; }); };
+    t["addFlipbook"] = [](Engine& e, S, R a) {
+      Id tid = Id(A(a, 0));
+      if (!tid && !e.mv_->s.tracks.empty()) tid = e.mv_->s.tracks.front().id;
+      return e.edit([&] {
+        const Id id = addFlipbook(*e.mv_, tid, int(A(a, 1, e.playhead_.load())), int(A(a, 2)));
+        if (id) e.selContent_ = id;
+        return id != 0;
+      });
+    };
+    t["addDrawing"] = [](Engine& e, S, R a) {
+      Id tid = Id(A(a, 0));
+      if (!tid && !e.mv_->s.tracks.empty()) tid = e.mv_->s.tracks.front().id;
+      return e.edit([&] {
+        const Id id = addDrawing(*e.mv_, tid, int(A(a, 1, e.playhead_.load())), int(A(a, 2)));
+        if (id) e.selContent_ = id;
+        return id != 0;
+      });
+    };
+    t["delContent"] = [](Engine& e, S, R a) {
+      return e.edit([&] { const bool ok = deleteContent(*e.mv_, Id(A(a, 0))); if (ok) { e.selContent_ = 0; e.multi_.erase(Id(A(a, 0))); } return ok; });
+    };
+    t["dupContent"] = [](Engine& e, S, R a) {
+      return e.edit([&] { const Id id = duplicateContent(*e.mv_, Id(A(a, 0))); if (id) e.selContent_ = id; return id != 0; });
+    };
+    t["moveContent"] = [](Engine& e, S, R a) { return e.edit([&] { return moveContent(*e.mv_, Id(A(a, 0)), int(A(a, 1)), Id(A(a, 2))); }); };
+    t["trimContent"] = [](Engine& e, S, R a) { return e.edit([&] { return trimContent(*e.mv_, Id(A(a, 0)), int(A(a, 1)), int(A(a, 2))); }); };
+    t["splitContent"] = [](Engine& e, S, R a) {
+      Id id = Id(A(a, 0));
+      if (!id) id = e.selContent_;
+      return e.edit([&] { const Id n = splitContent(*e.mv_, id, int(A(a, 1, e.playhead_.load()))); if (n) e.selContent_ = n; return n != 0; });
+    };
+    t["selectContent"] = [](Engine& e, S, R a) {
+      e.selContent_ = Id(A(a, 0));
+      e.multi_.clear();
+      e.bump();
+      return true;
+    };
+    t["multiToggle"] = [](Engine& e, S, R a) {
+      const Id id = Id(A(a, 0));
+      if (e.selContent_ && !e.multi_.contains(e.selContent_)) e.multi_.insert(e.selContent_);
+      if (!e.multi_.erase(id)) e.multi_.insert(id);
+      e.bump();
+      return true;
+    };
+    t["multiClear"] = [](Engine& e, S, R) { e.multi_.clear(); e.bump(); return true; };
+    t["multiLasso"] = [](Engine& e, S, R a) {  // pontos (frame, linha) do laço desenhado na timeline
+      std::vector<Vec2> poly;
+      for (std::size_t i = 0; i + 1 < a.size(); i += 2) poly.push_back({float(a[i]), float(a[i + 1])});
+      if (poly.size() < 3) return false;
+      e.multi_.clear();
+      for (std::size_t r = 0; r < e.mv_->s.tracks.size(); ++r)
+        for (const auto& c : e.mv_->s.tracks[r].contents)
+          for (float fx : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f})
+            for (float fy : {0.2f, 0.5f, 0.8f})
+              if (pointInPolygon(Vec2{float(c.start) + fx * float(c.dur), float(r) + fy}, poly)) e.multi_.insert(c.id);
+      e.selContent_ = e.multi_.size() == 1 ? *e.multi_.begin() : 0;
+      e.bump();
+      return !e.multi_.empty();
+    };
+    t["multiDelete"] = [](Engine& e, S, R) {
+      return e.edit([&] {
+        std::set<Id> ids = e.multi_;
+        if (e.selContent_) ids.insert(e.selContent_);
+        bool any = false;
+        for (Id id : ids) any = deleteContent(*e.mv_, id) || any;
+        e.multi_.clear(); e.selContent_ = 0;
+        return any;
+      });
+    };
+    t["multiMove"] = [](Engine& e, S, R a) {
+      return e.edit([&] {
+        std::set<Id> ids = e.multi_;
+        if (e.selContent_) ids.insert(e.selContent_);
+        const int d = int(A(a, 0));
+        bool any = false;
+        std::vector<Id> order(ids.begin(), ids.end());
+        std::vector<std::pair<Id, int>> st;
+        for (Id id : order) if (Content* c = findContent(*e.mv_, id)) st.push_back({id, c->start});
+        std::sort(st.begin(), st.end(), [&](auto& x, auto& y) { return d > 0 ? x.second > y.second : x.second < y.second; });
+        for (auto& [id, s0] : st) any = moveContent(*e.mv_, id, std::max(0, s0 + d), 0) || any;
+        return any;
+      });
+    };
+    auto copyFn = [](Engine& e) {
+      e.clipboard_.clear();
+      std::set<Id> ids = e.multi_;
+      if (e.selContent_) ids.insert(e.selContent_);
+      for (const auto& tr : e.mv_->s.tracks) for (const auto& c : tr.contents) if (ids.contains(c.id)) e.clipboard_.push_back(c);
+      return !e.clipboard_.empty();
+    };
+    t["copy"] = [copyFn](Engine& e, S, R) { return copyFn(e); };
+    t["cut"] = [copyFn](Engine& e, S, R) {
+      if (!copyFn(e)) return false;
+      return e.edit([&] {
+        for (const auto& c : e.clipboard_) deleteContent(*e.mv_, c.id);
+        e.multi_.clear(); e.selContent_ = 0;
+        return true;
+      });
+    };
+    t["paste"] = [](Engine& e, S, R a) {
+      if (e.clipboard_.empty()) return false;
+      Id tid = Id(A(a, 0));
+      if (!tid) { Track* ow = nullptr; if (e.selContent_) findContent(*e.mv_, e.selContent_, &ow); if (!ow && !e.mv_->s.tracks.empty()) ow = &e.mv_->s.tracks.front(); if (ow) tid = ow->id; }
+      return e.edit([&] {
+        int minStart = e.clipboard_.front().start;
+        for (const auto& c : e.clipboard_) minStart = std::min(minStart, c.start);
+        bool any = false;
+        e.multi_.clear();
+        for (const auto& c : e.clipboard_) {
+          Content n = cloneContent(*e.mv_, c);
+          n.start = e.playhead_ + (c.start - minStart);
+          for (int tries = 0; tries < 400; ++tries, n.start += 1) {
+            const Id id = placeContent(*e.mv_, tid, n);
+            if (id) { e.multi_.insert(id); any = true; break; }
+          }
+        }
+        if (e.multi_.size() == 1) e.selContent_ = *e.multi_.begin();
+        return any;
+      });
+    };
+    t["trackVisible"] = [](Engine& e, S, R a) { return e.edit([&] { Track* tr = findTrack(*e.mv_, Id(A(a, 0))); if (tr) tr->visible = A(a, 1, 1) > 0.5; return tr != nullptr; }); };
+    t["deleteTrack"] = [](Engine& e, S, R a) {
+      return e.edit([&] {
+        auto& v = e.mv_->s.tracks;
+        const std::size_t n = std::erase_if(v, [&](const Track& tr) { return tr.id == Id(A(a, 0)); });
+        if (v.empty()) addTrack(*e.mv_);
+        if (!e.selected()) e.selContent_ = 0;
+        return n > 0;
+      });
+    };
+    t["trackRename"] = [](Engine& e, S s, R a) { return e.edit([&] { Track* tr = findTrack(*e.mv_, Id(A(a, 0))); if (tr) tr->name = s; return tr != nullptr; }); };
+    t["contentRename"] = [](Engine& e, S s, R a) { return e.edit([&] { Content* c = findContent(*e.mv_, Id(A(a, 0))); if (c) c->name = s; return c != nullptr; }); };
+    t["contentVisible"] = [](Engine& e, S, R a) { return e.edit([&] { Content* c = findContent(*e.mv_, Id(A(a, 0))); if (c) c->visible = A(a, 1, 1) > 0.5; return c != nullptr; }); };
+    t["movieRename"] = [](Engine& e, S s, R) { e.mv_->name = s; e.bump(); return true; };
+
+    // ---------- keyframes ----------
+    auto withContent = [](Engine& e, const std::function<bool(Content&, int)>& f) {
+      Content* c = e.selected();
+      if (!c) return false;
+      const int local = e.localFrame(*c);
+      return e.edit([&] { return f(*c, local); });
+    };
+    t["keyAdd"] = [withContent](Engine& e, S, R a) {
+      return withContent(e, [&](Content& c, int local) {
+        const auto kind = KeyKind(std::clamp(int(A(a, 0)), 0, kKeyKindCount - 1));
+        KeyTrack& kt = c.ensureKeyTrack(kind);
+        kt.set(local, kt.eval(local), e.lastEase_);
+        return true;
+      });
+    };
+    t["keySet"] = [withContent](Engine& e, S, R a) {  // kind, frame(-1=playhead), p0..p4
+      return withContent(e, [&](Content& c, int local) {
+        const auto kind = KeyKind(std::clamp(int(A(a, 0)), 0, kKeyKindCount - 1));
+        const int f = A(a, 1, -1) < 0 ? local : int(A(a, 1));
+        c.ensureKeyTrack(kind).set(f, keyParams(a, 2), e.lastEase_);
+        return true;
+      });
+    };
+    t["keyDelete"] = [withContent](Engine& e, S, R a) {
+      return withContent(e, [&](Content& c, int local) {
+        KeyTrack* kt = c.keyTrack(KeyKind(int(A(a, 0))));
+        if (!kt) return false;
+        const bool ok = kt->remove(int(A(a, 1, local)));
+        if (kt->empty()) std::erase_if(c.keys, [&](const KeyTrack& k) { return k.kind == kt->kind; });
+        return ok;
+      });
+    };
+    t["keyClear"] = [withContent](Engine& e, S, R a) {
+      return withContent(e, [&](Content& c, int) { return std::erase_if(c.keys, [&](const KeyTrack& k) { return k.kind == KeyKind(int(A(a, 0))); }) > 0; });
+    };
+    t["keyEase"] = [withContent](Engine& e, S, R a) {
+      return withContent(e, [&](Content& c, int) {
+        KeyTrack* kt = c.keyTrack(KeyKind(int(A(a, 0))));
+        Key* k = kt ? kt->find(int(A(a, 1))) : nullptr;
+        if (!k) return false;
+        k->ease = Easing(std::clamp(int(A(a, 2)), 0, 3));
+        e.lastEase_ = k->ease;
+        return true;
+      });
+    };
+    t["keyEaseAll"] = [withContent](Engine& e, S, R a) {
+      return withContent(e, [&](Content& c, int) {
+        KeyTrack* kt = c.keyTrack(KeyKind(int(A(a, 0))));
+        if (!kt) return false;
+        e.lastEase_ = Easing(std::clamp(int(A(a, 1)), 0, 3));
+        kt->setAllEasing(e.lastEase_);
+        return true;
+      });
+    };
+    t["keyReverse"] = [withContent](Engine& e, S, R a) {
+      return withContent(e, [&](Content& c, int) {
+        KeyTrack* kt = c.keyTrack(KeyKind(int(A(a, 0))));
+        if (!kt || kt->keys.size() < 2) return false;
+        kt->reverse(kt->keys.front().frame, kt->keys.back().frame);
+        return true;
+      });
+    };
+    t["keyMove"] = [withContent](Engine& e, S, R a) {
+      return withContent(e, [&](Content& c, int) {
+        KeyTrack* kt = c.keyTrack(KeyKind(int(A(a, 0))));
+        Key* k = kt ? kt->find(int(A(a, 1))) : nullptr;
+        if (!k || int(A(a, 2)) < 0) return false;
+        const Key copy = *k;
+        kt->remove(copy.frame);
+        kt->set(int(A(a, 2)), copy.v, copy.ease);
+        return true;
+      });
+    };
+
+    // ---------- modo Desenho / Flipbook ----------
+    t["enterDraw"] = [](Engine& e, S, R a) {
+      Content* c = findContent(*e.mv_, Id(A(a, 0)));
+      if (!c) return false;
+      e.stopPlayback();
+      e.drawContent_ = c->id;
+      e.selContent_ = c->id;
+      e.space_ = Space::Draw;
+      e.drawFt_ = 0;
+      e.drawLocal_ = e.localFrame(*c);
+      e.resetView();
+      e.bump();
+      return true;
+    };
+    t["exitDraw"] = [](Engine& e, S, R) {
+      e.stopPlayback();
+      e.space_ = Space::Stage;
+      e.resetView();
+      e.bump();
+      return true;
+    };
+    t["drawFt"] = [](Engine& e, S, R a) { e.drawFt_ = std::max(0, int(A(a, 0))); e.bump(); return true; };
+    auto flip = [](const std::function<bool(Engine&, Content&)>& f) {
+      return [f](Engine& e, S, R) {
+        Content* c = e.drawing();
+        if (!c || c->type != ContentType::Flipbook) return false;
+        return e.edit([&] { return f(e, *c); });
+      };
+    };
+    t["addFrame"] = flip([](Engine& e, Content& c) { e.drawLocal_ = addFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); return true; });
+    t["dupFrame"] = flip([](Engine& e, Content& c) { e.drawLocal_ = duplicateFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); return true; });
+    t["delFrame"] = flip([](Engine& e, Content& c) { return deleteFrame(c, e.drawFt_, e.drawLocal_); });
+    t["clearFrame"] = flip([](Engine& e, Content& c) { return clearFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); });
+    t["splitFrame"] = flip([](Engine& e, Content& c) { return splitFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); });
+    t["fillDur"] = flip([](Engine& e, Content& c) { return fillDuration(c, e.drawFt_, e.drawLocal_); });
+    t["addFlipTrack"] = flip([](Engine& e, Content& c) { e.drawFt_ = addFlipTrack(c); return true; });
+    t["setDur"] = [](Engine& e, S, R a) {
+      Content* c = e.drawing();
+      return c && e.edit([&] { return setFrameDuration(*c, e.drawFt_, e.drawLocal_, int(A(a, 0, 1))); });
+    };
+    t["flipFrames"] = [](Engine& e, S, R a) {
+      Content* c = e.drawing();
+      return c && e.edit([&] { return flipFrames(*c, e.drawFt_, int(A(a, 0)), int(A(a, 1))); });
+    };
+    t["ftOpacity"] = [](Engine& e, S, R a) {
+      Content* c = e.drawing();
+      return c && e.edit([&] { const int i = int(A(a, 0)); if (i < 0 || i >= int(c->ftracks.size())) return false; c->ftracks[i].opacity = clamp01(float(A(a, 1, 1))); return true; });
+    };
+    t["ftBlend"] = [](Engine& e, S, R a) {
+      Content* c = e.drawing();
+      return c && e.edit([&] { const int i = int(A(a, 0)); if (i < 0 || i >= int(c->ftracks.size())) return false; c->ftracks[i].blend = Blend(std::clamp(int(A(a, 1)), 0, 3)); return true; });
+    };
+    t["ftVisible"] = [](Engine& e, S, R a) {
+      Content* c = e.drawing();
+      return c && e.edit([&] { const int i = int(A(a, 0)); if (i < 0 || i >= int(c->ftracks.size())) return false; c->ftracks[i].visible = A(a, 1, 1) > 0.5; return true; });
+    };
+    t["ftDelete"] = [](Engine& e, S, R a) {
+      Content* c = e.drawing();
+      return c && e.edit([&] {
+        const int i = int(A(a, 0));
+        if (i < 0 || i >= int(c->ftracks.size()) || c->ftracks.size() < 2) return false;
+        c->ftracks.erase(c->ftracks.begin() + i);
+        e.drawFt_ = std::clamp(e.drawFt_, 0, int(c->ftracks.size()) - 1);
+        return true;
+      });
+    };
+    t["ftRename"] = [](Engine& e, S s, R a) {
+      Content* c = e.drawing();
+      return c && e.edit([&] { const int i = int(A(a, 0)); if (i < 0 || i >= int(c->ftracks.size())) return false; c->ftracks[i].name = s; return true; });
+    };
+
+    // ---------- pincel ----------
+    t["tool"] = [](Engine& e, S, R a) { e.brush_.kind = BrushKind(std::clamp(int(A(a, 0)), 0, 2)); e.bump(); return true; };
+    t["brushSize"] = [](Engine& e, S, R a) { e.brush_.size = std::clamp(float(A(a, 0)), 1.0f, 400.0f); e.bump(); return true; };
+    t["brushOpacity"] = [](Engine& e, S, R a) { e.brush_.opacity = clamp01(float(A(a, 0))); e.bump(); return true; };
+    t["brushHardness"] = [](Engine& e, S, R a) { e.brush_.hardness = clamp01(float(A(a, 0))); e.bump(); return true; };
+    t["brushStreamline"] = [](Engine& e, S, R a) { e.brush_.streamline = std::clamp(float(A(a, 0)), 0.0f, 0.95f); e.bump(); return true; };
+    t["color"] = [](Engine& e, S, R a) {
+      const auto argb = std::uint32_t(A(a, 0));
+      e.brush_.color = {float((argb >> 16) & 255) / 255.0f, float((argb >> 8) & 255) / 255.0f, float(argb & 255) / 255.0f, 1.0f};
+      e.bump();
+      return true;
+    };
+    t["onion"] = [](Engine& e, S, R a) {
+      e.onionOn_ = A(a, 0, 1) > 0.5;
+      e.onionBefore_ = std::clamp(int(A(a, 1, 1)), 0, 6);
+      e.onionAfter_ = std::clamp(int(A(a, 2, 1)), 0, 6);
+      e.bump();
+      return true;
+    };
+    return t;
+  }();
+  return table;
+}
+
+bool Engine::command(const std::string& name, const std::string& str, const Args& args) {
+  std::scoped_lock lk(mu_);
+  if (!mv_) return false;
+  const auto& t = commands();
+  const auto it = t.find(name);
+  return it != t.end() && it->second(*this, str, args);
+}
+
+// ===================== estado em JSON =====================
+std::string Engine::stateJson() {
+  std::scoped_lock lk(mu_);
+  JsonWriter j;
+  j.beginObject();
+  j.field("v", (long long)structVersion_.load());
+  j.field("open", mv_ != nullptr);
+  if (!mv_) { j.endObject(); return j.str(); }
+  j.key("movie").beginObject().field("name", mv_->name).field("fps", mv_->fps).field("w", mv_->width).field("h", mv_->height)
+      .field("duration", mv_->duration()).endObject();
+  j.field("mode", int(mode_)).field("space", int(space_)).field("playhead", playhead_.load()).field("playing", playing_.load());
+  j.field("canUndo", hist_.canUndo()).field("canRedo", hist_.canRedo());
+  j.field("sel", selContent_);
+  j.key("multi").beginArray();
+  for (Id id : multi_) j.value(id);
+  j.endArray();
+  j.field("clip", !clipboard_.empty());
+  j.field("motionFilter", motionFilter_);
+  j.key("tracks").beginArray();
+  for (const auto& tr : mv_->s.tracks) {
+    j.beginObject().field("id", tr.id).field("name", tr.name).field("visible", tr.visible);
+    j.key("contents").beginArray();
+    for (const auto& c : tr.contents) {
+      j.beginObject().field("id", c.id).field("type", int(c.type)).field("name", c.name).field("start", c.start).field("dur", c.dur).field("visible", c.visible);
+      j.key("ftracks").beginArray();
+      for (const auto& ft : c.ftracks) {
+        j.beginObject().field("name", ft.name).field("color", int(ft.color)).field("visible", ft.visible).field("opacity", ft.opacity).field("blend", int(ft.blend));
+        j.key("frames").beginArray();
+        for (const auto& f : ft.frames) {
+          j.beginArray().value(f.start).value(f.dur).value(f.art).value((long long)artVersion(f.art)).endArray();
+        }
+        j.endArray().endObject();
+      }
+      j.endArray();
+      if (c.type == ContentType::Drawing) j.field("art", c.art).field("artVer", (long long)artVersion(c.art));
+      j.key("keys").beginArray();
+      for (const auto& kt : c.keys) {
+        j.beginObject().field("kind", int(kt.kind)).key("keys").beginArray();
+        for (const auto& k : kt.keys) {
+          j.beginArray().value(k.frame).value(int(k.ease));
+          for (int p = 0; p < paramCount(kt.kind); ++p) j.value(k.v[std::size_t(p)]);
+          j.endArray();
+        }
+        j.endArray().endObject();
+      }
+      j.endArray().endObject();
+    }
+    j.endArray().endObject();
+  }
+  j.endArray();
+  j.key("draw").beginObject().field("content", drawContent_).field("ft", drawFt_).field("local", drawLocal_)
+      .field("tool", int(brush_.kind)).field("size", brush_.size).field("opacity", brush_.opacity).field("hardness", brush_.hardness)
+      .field("streamline", brush_.streamline)
+      .field("color", (unsigned)(0xFF000000u | (unsigned(brush_.color.r * 255.0f + 0.5f) << 16) | (unsigned(brush_.color.g * 255.0f + 0.5f) << 8) | unsigned(brush_.color.b * 255.0f + 0.5f)))
+      .field("onionOn", onionOn_).field("onionBefore", onionBefore_).field("onionAfter", onionAfter_).endObject();
+  j.endObject();
+  return j.str();
+}
+
+}  // namespace pd
