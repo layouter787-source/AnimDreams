@@ -230,6 +230,7 @@ private fun VSlider(value: Float, onChange: (Float) -> Unit) {
 @Composable
 private fun BoxScope.DrawOverlay(ui: Ui) {
     var colors by remember { mutableStateOf(false) }
+    var brushLibrary by remember { mutableStateOf(false) }
     val d = ui.draw
     Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill {
@@ -241,6 +242,7 @@ private fun BoxScope.DrawOverlay(ui: Ui) {
             IcBtn(Ic.Brush, { Core.cmd("tool", 0) }, tint = if (d.tool == 0) Accent else Ink)
             IcBtn(Ic.Smudge, { Core.cmd("tool", 1) }, tint = if (d.tool == 1) Accent else Ink)
             IcBtn(Ic.Eraser, { Core.cmd("tool", 2) }, tint = if (d.tool == 2) Accent else Ink)
+            IcBtn(Ic.Diamond, { brushLibrary = true }, tint = Accent)
             Box(Modifier.padding(6.dp).size(30.dp).clip(CircleShape).background(Color(d.color)).border(2.dp, Line, CircleShape).clickable { colors = !colors })
         }
     }
@@ -253,6 +255,7 @@ private fun BoxScope.DrawOverlay(ui: Ui) {
         }
     }
     if (colors) ColorSheet(ui, Modifier.align(Alignment.TopEnd).padding(top = 66.dp, end = 10.dp))
+    if (brushLibrary) BrushLibraryDialog(d) { brushLibrary = false }
 }
 
 @Composable
@@ -294,6 +297,8 @@ private fun thumbBitmap(art: Int): ImageBitmap? {
 private fun FlipPanel(ui: Ui, tr: Transport) {
     val c = ui.drawing ?: return
     var menu by remember { mutableStateOf(false) }
+    var frameMenuAt by remember { mutableIntStateOf(-1) }
+    var frameMenuTrack by remember { mutableIntStateOf(-1) }
     val ls = rememberLazyListState()
     LaunchedEffect(tr.drawLocal) { ls.animateScrollToItem(max(0, tr.drawLocal - 3)) }
     val cur = c.ftracks.getOrNull(ui.draw.ft)?.frames?.firstOrNull { tr.drawLocal >= it.start && tr.drawLocal < it.start + it.dur }
@@ -343,12 +348,34 @@ private fun FlipPanel(ui: Ui, tr: Transport) {
                                 Box(
                                     Modifier.size(44.dp, 40.dp).clip(RoundedCornerShape(8.dp)).background(if (fr != null) Color.White else Color(0xFFEDEFF4))
                                         .border(if (selected) 2.dp else 1.dp, if (selected) Accent else Line, RoundedCornerShape(8.dp))
-                                        .clickable { Core.cmd("drawFt", i); Core.cmd("seek", local) },
+                                        .clickable {
+                                            if (selected) {
+                                                frameMenuAt = local
+                                                frameMenuTrack = i
+                                            } else {
+                                                Core.cmd("drawFt", i)
+                                                Core.cmd("seek", local)
+                                            }
+                                        },
                                     Alignment.Center,
                                 ) {
                                     if (fr != null && fr.art != 0) {
                                         val bmp = remember(fr.art, fr.ver) { thumbBitmap(fr.art) }
                                         if (bmp != null) Image(bmp, null, Modifier.fillMaxSize().padding(2.dp), contentScale = ContentScale.Fit, alpha = if (local == fr.start) 1f else 0.35f)
+                                    }
+                                    DropdownMenu(
+                                        expanded = frameMenuAt == local && frameMenuTrack == i,
+                                        onDismissRequest = { frameMenuAt = -1; frameMenuTrack = -1 },
+                                    ) {
+                                        DropdownMenuItem({ Text("Apagar frame") }, { Core.cmd("delFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                        DropdownMenuItem({ Text("Copiar") }, { Core.cmd("copyFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                        DropdownMenuItem({ Text("Duplicar") }, { Core.cmd("dupFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                        HorizontalDivider()
+                                        DropdownMenuItem({ Text("Colar à esquerda") }, { Core.cmd("pasteFrameLeft"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                        DropdownMenuItem({ Text("Colar à direita") }, { Core.cmd("pasteFrameRight"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                        HorizontalDivider()
+                                        DropdownMenuItem({ Text("Novo frame à esquerda") }, { Core.cmd("addFrameLeft"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                        DropdownMenuItem({ Text("Novo frame à direita") }, { Core.cmd("addFrameRight"); frameMenuAt = -1; frameMenuTrack = -1 })
                                     }
                                 }
                             }
