@@ -307,6 +307,44 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
     };
     t["addFrame"] = flip([](Engine& e, Content& c) { e.drawLocal_ = addFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); return true; });
     t["dupFrame"] = flip([](Engine& e, Content& c) { e.drawLocal_ = duplicateFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); return true; });
+    t["addFrameLeft"] = flip([](Engine& e, Content& c) {
+      const Id art = e.mv_->newArt();
+      const int at = insertFrameAt(*e.mv_, c, e.drawFt_, e.drawLocal_, art);
+      if (at < 0) return false;
+      e.drawLocal_ = at;
+      return true;
+    });
+    t["addFrameRight"] = flip([](Engine& e, Content& c) {
+      const Id art = e.mv_->newArt();
+      const int at = insertFrameAt(*e.mv_, c, e.drawFt_, std::min(c.dur, e.drawLocal_ + 1), art);
+      if (at < 0) return false;
+      e.drawLocal_ = at;
+      return true;
+    });
+    t["copyFrame"] = [](Engine& e, S, R) {
+      Content* c = e.drawing();
+      if (!c || c->type != ContentType::Flipbook || e.drawFt_ < 0 || e.drawFt_ >= int(c->ftracks.size())) return false;
+      const Frame* f = frameAt(c->ftracks[e.drawFt_], e.drawLocal_);
+      if (!f || !f->art) return false;
+      e.frameClipboard_ = e.mv_->cloneArt(f->art);
+      e.hasFrameClipboard_ = true;
+      e.bump(false);
+      return true;
+    };
+    auto pasteFrame = [](Engine& e, int offset) {
+      Content* c = e.drawing();
+      if (!c || c->type != ContentType::Flipbook || !e.hasFrameClipboard_) return false;
+      return e.edit([&] {
+        const int at = std::clamp(e.drawLocal_ + offset, 0, c->dur);
+        const Id art = e.mv_->cloneArt(e.frameClipboard_);
+        const int inserted = insertFrameAt(*e.mv_, *c, e.drawFt_, at, art);
+        if (inserted < 0) return false;
+        e.drawLocal_ = inserted;
+        return true;
+      });
+    };
+    t["pasteFrameLeft"] = [pasteFrame](Engine& e, S, R) { return pasteFrame(e, 0); };
+    t["pasteFrameRight"] = [pasteFrame](Engine& e, S, R) { return pasteFrame(e, 1); };
     t["delFrame"] = flip([](Engine& e, Content& c) { return deleteFrame(c, e.drawFt_, e.drawLocal_); });
     t["clearFrame"] = flip([](Engine& e, Content& c) { return clearFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); });
     t["splitFrame"] = flip([](Engine& e, Content& c) { return splitFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); });
@@ -352,7 +390,49 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
     t["brushSize"] = [](Engine& e, S, R a) { e.brush_.size = std::clamp(float(A(a, 0)), 1.0f, 400.0f); e.bump(); return true; };
     t["brushOpacity"] = [](Engine& e, S, R a) { e.brush_.opacity = clamp01(float(A(a, 0))); e.bump(); return true; };
     t["brushHardness"] = [](Engine& e, S, R a) { e.brush_.hardness = clamp01(float(A(a, 0))); e.bump(); return true; };
-    t["brushStreamline"] = [](Engine& e, S, R a) { e.brush_.streamline = std::clamp(float(A(a, 0)), 0.0f, 0.95f); e.bump(); return true; };
+    t["brushStreamline"] = [](Engine& e, S, R a) { e.brush_.streamline = std::clamp(float(A(a, 0)), 0.0f, 0.95f); e.brush_.stabilizer = StabilizerMode::Streamline; e.bump(); return true; };
+    t["stabilizer"] = [](Engine& e, S, R a) {
+      e.brush_.stabilizer = StabilizerMode(std::clamp(int(A(a, 0)), 0, 2));
+      e.bump();
+      return true;
+    };
+    t["ropeLength"] = [](Engine& e, S, R a) {
+      e.brush_.ropeLength = std::clamp(float(A(a, 0)), 2.0f, 160.0f);
+      e.bump();
+      return true;
+    };
+    t["brushPreset"] = [](Engine& e, S, R a) {
+      const int id = std::clamp(int(A(a, 0)), 0, int(BrushPreset::Count) - 1);
+      e.brush_.preset = BrushPreset(id);
+      e.brush_.scatter = (id == int(BrushPreset::Foliage) || id == int(BrushPreset::Grass) ||
+                          id == int(BrushPreset::TextureDots) || id == int(BrushPreset::Sparkle)) ? 0.22f : 0.0f;
+      switch (BrushPreset(id)) {
+        case BrushPreset::Pencil: e.brush_.hardness=0.74f; e.brush_.spacing=0.12f; e.brush_.streamline=0.18f; e.brush_.opacity=0.88f; break;
+        case BrushPreset::Ink: e.brush_.hardness=0.98f; e.brush_.spacing=0.08f; e.brush_.streamline=0.32f; e.brush_.opacity=1.0f; break;
+        case BrushPreset::GPen: e.brush_.hardness=0.92f; e.brush_.spacing=0.07f; e.brush_.pressureSize=0.92f; e.brush_.opacity=1.0f; break;
+        case BrushPreset::Marker: e.brush_.hardness=0.42f; e.brush_.spacing=0.16f; e.brush_.opacity=0.48f; break;
+        case BrushPreset::SoftAirbrush: e.brush_.hardness=0.0f; e.brush_.spacing=0.08f; e.brush_.opacity=0.22f; break;
+        case BrushPreset::HardAirbrush: e.brush_.hardness=0.48f; e.brush_.spacing=0.12f; e.brush_.opacity=0.55f; break;
+        case BrushPreset::Glow: e.brush_.hardness=0.0f; e.brush_.spacing=0.08f; e.brush_.opacity=0.60f; break;
+        case BrushPreset::Neon: e.brush_.hardness=0.25f; e.brush_.spacing=0.06f; e.brush_.opacity=0.95f; break;
+        case BrushPreset::Sparkle: e.brush_.hardness=0.85f; e.brush_.spacing=0.75f; e.brush_.opacity=0.95f; break;
+        case BrushPreset::Star: e.brush_.hardness=0.9f; e.brush_.spacing=1.2f; e.brush_.opacity=1.0f; break;
+        case BrushPreset::Leaf: e.brush_.hardness=0.82f; e.brush_.spacing=0.45f; e.brush_.opacity=0.95f; break;
+        case BrushPreset::Foliage: e.brush_.hardness=0.78f; e.brush_.spacing=0.62f; e.brush_.opacity=0.94f; break;
+        case BrushPreset::Pine: e.brush_.hardness=0.92f; e.brush_.spacing=0.52f; e.brush_.opacity=1.0f; break;
+        case BrushPreset::Grass: e.brush_.hardness=0.9f; e.brush_.spacing=0.45f; e.brush_.opacity=0.95f; break;
+        case BrushPreset::Cloud: e.brush_.hardness=0.0f; e.brush_.spacing=0.26f; e.brush_.opacity=0.40f; break;
+        case BrushPreset::Watercolor: e.brush_.hardness=0.08f; e.brush_.spacing=0.09f; e.brush_.opacity=0.32f; break;
+        case BrushPreset::Charcoal: e.brush_.hardness=0.62f; e.brush_.spacing=0.18f; e.brush_.opacity=0.82f; break;
+        case BrushPreset::Chalk: e.brush_.hardness=0.72f; e.brush_.spacing=0.16f; e.brush_.opacity=0.76f; break;
+        case BrushPreset::TextureDots: e.brush_.hardness=0.95f; e.brush_.spacing=0.72f; e.brush_.opacity=0.9f; break;
+        case BrushPreset::SoftEraser: e.brush_.kind=BrushKind::Erase; e.brush_.hardness=0.0f; e.brush_.opacity=0.8f; break;
+        case BrushPreset::Smudge: e.brush_.kind=BrushKind::Smudge; e.brush_.hardness=0.35f; e.brush_.opacity=0.7f; break;
+        case BrushPreset::Count: break;
+      }
+      e.bump();
+      return true;
+    };
     t["color"] = [](Engine& e, S, R a) {
       const auto argb = std::uint32_t(A(a, 0));
       e.brush_.color = {float((argb >> 16) & 255) / 255.0f, float((argb >> 8) & 255) / 255.0f, float(argb & 255) / 255.0f, 1.0f};
@@ -431,7 +511,8 @@ std::string Engine::stateJson() {
   j.endArray();
   j.key("draw").beginObject().field("content", drawContent_).field("ft", drawFt_).field("local", drawLocal_)
       .field("tool", int(brush_.kind)).field("size", brush_.size).field("opacity", brush_.opacity).field("hardness", brush_.hardness)
-      .field("streamline", brush_.streamline)
+      .field("streamline", brush_.streamline).field("stabilizer", int(brush_.stabilizer))
+      .field("ropeLength", brush_.ropeLength).field("preset", int(brush_.preset))
       .field("color", (unsigned)(0xFF000000u | (unsigned(brush_.color.r * 255.0f + 0.5f) << 16) | (unsigned(brush_.color.g * 255.0f + 0.5f) << 8) | unsigned(brush_.color.b * 255.0f + 0.5f)))
       .field("onionOn", onionOn_).field("onionBefore", onionBefore_).field("onionAfter", onionAfter_).endObject();
   j.endObject();
