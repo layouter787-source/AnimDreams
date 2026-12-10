@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -404,98 +405,332 @@ private fun thumbBitmap(art: Int): ImageBitmap? {
 
 @Composable
 private fun FlipPanel(ui: Ui, tr: Transport) {
+    val context = LocalContext.current
     val c = ui.drawing
     if (c == null) {
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = Panel) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
+        Surface(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = Panel,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text("Nenhum flipbook selecionado", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.width(12.dp))
                 IcBtn(Ic.Plus, { Core.cmd("startDraw") }, tint = Accent, box = 44.dp)
-                Spacer(Modifier.weight(1f))
             }
         }
         return
     }
+
     var menu by remember { mutableStateOf(false) }
-    var frameMenuAt by remember { mutableIntStateOf(-1) }
-    var frameMenuTrack by remember { mutableIntStateOf(-1) }
-    val trackStates = remember(c.id, c.ftracks.size) { List(c.ftracks.size) { androidx.compose.foundation.lazy.LazyListState() } }
-    LaunchedEffect(tr.drawLocal, ui.draw.ft) {
-        trackStates.getOrNull(ui.draw.ft)?.animateScrollToItem(max(0, tr.drawLocal - 3))
+    val currentTrack = c.ftracks.getOrNull(ui.draw.ft)
+    val currentFrame = currentTrack?.frames?.firstOrNull {
+        tr.drawLocal >= it.start && tr.drawLocal < it.start + it.dur
     }
-    val cur = c.ftracks.getOrNull(ui.draw.ft)?.frames?.firstOrNull { tr.drawLocal >= it.start && tr.drawLocal < it.start + it.dur }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = Panel, shadowElevation = 14.dp) {
+    val currentFrameIndex = currentTrack?.frames?.indexOfFirst { it === currentFrame } ?: -1
+    val trackStates = remember(c.id, c.ftracks.size) {
+        List(c.ftracks.size) { androidx.compose.foundation.lazy.LazyListState() }
+    }
+
+    LaunchedEffect(tr.drawLocal, ui.draw.ft, currentFrameIndex) {
+        if (currentFrameIndex >= 0) {
+            trackStates.getOrNull(ui.draw.ft)?.animateScrollToItem(max(0, currentFrameIndex - 3))
+        }
+    }
+
+    fun frameAction(track: Int, frameStart: Int, command: String, vararg args: Number) {
+        Core.cmd("drawFt", track)
+        Core.cmd("seek", frameStart)
+        if (!Core.cmd(command, *args)) {
+            Toast.makeText(context, "Esta operação não se aplica ao frame selecionado.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = Panel,
+        shadowElevation = 14.dp,
+    ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IcBtn(if (tr.playing) Ic.Pause else Ic.Play, { Core.cmd("play", if (tr.playing) 0 else 1) }, box = 36.dp)
+                IcBtn(if (tr.playing) Ic.Pause else Ic.Play, {
+                    Core.cmd("play", if (tr.playing) 0 else 1)
+                }, box = 36.dp)
                 IcBtn(Ic.Prev, { Core.cmd("seek", tr.drawLocal - 1) })
                 IcBtn(Ic.Next, { Core.cmd("seek", tr.drawLocal + 1) })
-                Text("${tr.drawLocal + 1}/${c.dur}", color = Muted, fontSize = 12.sp)
+                Text(
+                    when {
+                        currentTrack == null || currentTrack.frames.isEmpty() -> "0 frames"
+                        currentFrameIndex >= 0 -> "Frame ${currentFrameIndex + 1}/${currentTrack.frames.size}"
+                        else -> "${currentTrack.frames.size} frames"
+                    },
+                    color = Muted,
+                    fontSize = 12.sp,
+                )
                 Spacer(Modifier.weight(1f))
-                IcBtn(Ic.Onion, { Core.cmd("onion", if (ui.draw.onionOn) 0 else 1, 1, 1) }, tint = if (ui.draw.onionOn) Accent else Ink)
+                IcBtn(
+                    Ic.Onion,
+                    { Core.cmd("onion", if (ui.draw.onionOn) 0 else 1, 1, 1) },
+                    tint = if (ui.draw.onionOn) Accent else Ink,
+                )
                 Box {
                     IcBtn(Ic.Layers, { menu = true })
                     DropdownMenu(menu, { menu = false }) {
-                        listOf(
-                            "Duplicar frame" to { Core.cmd("dupFrame") }, "Apagar frame" to { Core.cmd("delFrame") },
-                            "Limpar frame" to { Core.cmd("clearFrame") }, "Dividir frame" to { Core.cmd("splitFrame") },
-                            "Preencher duração" to { Core.cmd("fillDur") }, "Hold +1" to { Core.cmd("setDur", (cur?.dur ?: 1) + 1) },
-                            "Hold −1" to { Core.cmd("setDur", max(1, (cur?.dur ?: 2) - 1)) }, "Inverter frames" to { Core.cmd("flipFrames", 0, c.dur) },
-                            "Nova faixa" to { Core.cmd("addFlipTrack") }, "Apagar faixa" to { Core.cmd("ftDelete", ui.draw.ft) },
-                            "Opacidade da faixa 100%" to { Core.cmd("ftOpacity", ui.draw.ft, 1f) }, "Opacidade da faixa 50%" to { Core.cmd("ftOpacity", ui.draw.ft, 0.5f) },
-                        ).forEach { (t, a) -> DropdownMenuItem({ Text(t) }, { a(); menu = false }) }
+                        DropdownMenuItem(
+                            text = { Text("Nova faixa") },
+                            leadingIcon = { Ico(Ic.Plus, size = 18.dp) },
+                            onClick = { Core.cmd("addFlipTrack"); menu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Apagar faixa") },
+                            leadingIcon = { Ico(Ic.Trash, size = 18.dp) },
+                            onClick = { Core.cmd("ftDelete", ui.draw.ft); menu = false },
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Opacidade 100%") },
+                            leadingIcon = { Ico(Ic.Layers, size = 18.dp) },
+                            onClick = { Core.cmd("ftOpacity", ui.draw.ft, 1f); menu = false },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Opacidade 50%") },
+                            leadingIcon = { Ico(Ic.Layers, size = 18.dp) },
+                            onClick = { Core.cmd("ftOpacity", ui.draw.ft, 0.5f); menu = false },
+                        )
                     }
                 }
-                IcBtn(Ic.Plus, { Core.cmd("addFrame") }, tint = Accent)
+                IcBtn(
+                    Ic.Plus,
+                    {
+                        Core.cmd("drawFt", ui.draw.ft)
+                        Core.cmd("seek", currentFrame?.start ?: 0)
+                        if (!Core.cmd("addFrame")) {
+                            Toast.makeText(context, "Não foi possível criar o frame.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    tint = Accent,
+                )
             }
-            Column(Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+
+            Column(
+                Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 c.ftracks.withIndex().reversed().forEach { (i, ft) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val col = TrackColors[i % TrackColors.size]
-                        Row(
-                            Modifier.width(38.dp).clip(RoundedCornerShape(12.dp)).background(if (ft.visible) col else Color(0xFFF0F1F5))
-                                .clickable { Core.cmd("drawFt", i) }.padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        Box(
+                            Modifier.width(38.dp).height(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (ft.visible) col else Color(0xFFF0F1F5))
+                                .clickable { Core.cmd("drawFt", i) },
+                            Alignment.Center,
                         ) {
-                            Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Color.White).border(1.dp, Line, RoundedCornerShape(4.dp)).clickable { Core.cmd("ftVisible", i, if (ft.visible) 0 else 1) }, Alignment.Center) {
-                                if (ft.visible) Ico(Ic.Check, tint = Ink, size = 12.dp)
+                            IconButton(
+                                onClick = { Core.cmd("ftVisible", i, if (ft.visible) 0 else 1) },
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Ico(
+                                    if (ft.visible) Ic.Check else Ic.Layers,
+                                    tint = if (ft.visible) Color.White else Muted,
+                                    size = 18.dp,
+                                )
                             }
                         }
                         Spacer(Modifier.width(8.dp))
-                        LazyRow(state = trackStates[i], horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            items(c.dur) { local ->
-                                val fr = ft.frames.firstOrNull { local >= it.start && local < it.start + it.dur }
-                                val selected = i == ui.draw.ft && local == tr.drawLocal
+                        if (ft.frames.isEmpty()) {
+                            Text(
+                                "Sem frames",
+                                color = Muted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                            )
+                        }
+                        LazyRow(
+                            state = trackStates[i],
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            itemsIndexed(
+                                items = ft.frames,
+                                key = { _, frame -> "${frame.start}-${frame.art}" },
+                            ) { frameIndex, fr ->
+                                val selected = i == ui.draw.ft &&
+                                    tr.drawLocal >= fr.start &&
+                                    tr.drawLocal < fr.start + fr.dur
+                                var frameMenu by remember(fr.start, fr.art) { mutableStateOf(false) }
+
                                 Box(
-                                    Modifier.size(44.dp, 40.dp).clip(RoundedCornerShape(8.dp)).background(if (fr != null) Color.White else Color(0xFFEDEFF4))
-                                        .border(if (selected) 2.dp else 1.dp, if (selected) Accent else Line, RoundedCornerShape(8.dp))
+                                    Modifier.size(58.dp, 44.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (selected) Color.White else Color(0xFFF1F2F5))
+                                        .border(
+                                            if (selected) 2.dp else 1.dp,
+                                            if (selected) Accent else Line,
+                                            RoundedCornerShape(9.dp),
+                                        )
                                         .clickable {
-                                            if (selected) {
-                                                frameMenuAt = local
-                                                frameMenuTrack = i
-                                            } else {
-                                                Core.cmd("drawFt", i)
-                                                Core.cmd("seek", local)
-                                            }
+                                            Core.cmd("drawFt", i)
+                                            Core.cmd("seek", fr.start)
                                         },
                                     Alignment.Center,
                                 ) {
-                                    if (fr != null && fr.art != 0) {
+                                    if (fr.art != 0) {
                                         val bmp = remember(fr.art, fr.ver) { thumbBitmap(fr.art) }
-                                        if (bmp != null) Image(bmp, null, Modifier.fillMaxSize().padding(2.dp), contentScale = ContentScale.Fit, alpha = if (local == fr.start) 1f else 0.35f)
+                                        if (bmp != null) {
+                                            Image(
+                                                bmp,
+                                                null,
+                                                Modifier.fillMaxSize().padding(3.dp),
+                                                contentScale = ContentScale.Fit,
+                                            )
+                                        }
                                     }
-                                    DropdownMenu(
-                                        expanded = frameMenuAt == local && frameMenuTrack == i,
-                                        onDismissRequest = { frameMenuAt = -1; frameMenuTrack = -1 },
+
+                                    Text(
+                                        "${frameIndex + 1}",
+                                        Modifier.align(Alignment.BottomStart).padding(3.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color.White.copy(alpha = 0.9f))
+                                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        color = Ink,
+                                        fontSize = 9.sp,
+                                    )
+                                    if (fr.dur > 1) {
+                                        Text(
+                                            "${fr.dur}f",
+                                            Modifier.align(Alignment.BottomEnd).padding(3.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color.White.copy(alpha = 0.9f))
+                                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                                            color = Muted,
+                                            fontSize = 8.sp,
+                                        )
+                                    }
+
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.96f)),
                                     ) {
-                                        DropdownMenuItem({ Text("Apagar frame") }, { Core.cmd("delFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        DropdownMenuItem({ Text("Copiar") }, { Core.cmd("copyFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        DropdownMenuItem({ Text("Duplicar") }, { Core.cmd("dupFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        HorizontalDivider()
-                                        DropdownMenuItem({ Text("Colar à esquerda") }, { Core.cmd("pasteFrameLeft"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        DropdownMenuItem({ Text("Colar à direita") }, { Core.cmd("pasteFrameRight"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        HorizontalDivider()
-                                        DropdownMenuItem({ Text("Novo frame à esquerda") }, { Core.cmd("addFrameLeft"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        DropdownMenuItem({ Text("Novo frame à direita") }, { Core.cmd("addFrameRight"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                        IcBtn(
+                                            Ic.More,
+                                            {
+                                                Core.cmd("drawFt", i)
+                                                Core.cmd("seek", fr.start)
+                                                frameMenu = true
+                                            },
+                                            box = 22.dp,
+                                        )
+                                        DropdownMenu(
+                                            expanded = frameMenu,
+                                            onDismissRequest = { frameMenu = false },
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Novo frame antes") },
+                                                leadingIcon = { Ico(Ic.Prev, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "addFrameLeft")
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Novo frame depois") },
+                                                leadingIcon = { Ico(Ic.Next, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "addFrameRight")
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Duplicar frame") },
+                                                leadingIcon = { Ico(Ic.Copy, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "dupFrame")
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Apagar frame") },
+                                                leadingIcon = { Ico(Ic.Trash, tint = Color(0xFFD04455), size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "delFrame")
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Limpar desenho") },
+                                                leadingIcon = { Ico(Ic.Eraser, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "clearFrame")
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            HorizontalDivider()
+                                            DropdownMenuItem(
+                                                text = { Text("Dividir exposição") },
+                                                leadingIcon = { Ico(Ic.Split, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "splitFrame")
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Preencher duração") },
+                                                leadingIcon = { Ico(Ic.Layers, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "fillDur")
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Hold +1") },
+                                                leadingIcon = { Ico(Ic.Plus, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "setDur", fr.dur + 1)
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Hold −1") },
+                                                leadingIcon = { Ico(Ic.Prev, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "setDur", max(1, fr.dur - 1))
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            HorizontalDivider()
+                                            DropdownMenuItem(
+                                                text = { Text("Copiar desenho") },
+                                                leadingIcon = { Ico(Ic.Copy, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "copyFrame")
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Colar antes") },
+                                                leadingIcon = { Ico(Ic.Paste, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "pasteFrameLeft")
+                                                    frameMenu = false
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Colar depois") },
+                                                leadingIcon = { Ico(Ic.Paste, size = 18.dp) },
+                                                onClick = {
+                                                    frameAction(i, fr.start, "pasteFrameRight")
+                                                    frameMenu = false
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }

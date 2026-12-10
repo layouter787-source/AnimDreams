@@ -42,7 +42,7 @@ static Id insertContent(Track& t, Content c) {
 Id addFlipbook(Movie& m, Id trackId, int start, int dur) {
   Track* t = findTrack(m, trackId);
   if (!t) return 0;
-  if (dur <= 0) dur = m.fps;
+  if (dur <= 0) dur = 1;  // começa vazio; a duração cresce à medida que o utilizador cria frames
   if (overlaps(*t, 0, start, dur)) return 0;
   Content c;
   c.id = m.newId();
@@ -273,6 +273,7 @@ bool deleteFrame(Content& c, int ft, int t) {
   const int s = f->start, d = f->dur;
   std::erase_if(tr.frames, [&](const Frame& g) { return g.start == s; });
   for (auto& g : tr.frames) if (g.start > s) g.start -= d;
+  c.dur = std::max(1, c.dur - d);
   return true;
 }
 

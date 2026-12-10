@@ -390,9 +390,19 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
         return e.edit([&] { return f(e, *c); });
       };
     };
-    t["addFrame"] = flip([](Engine& e, Content& c) { e.drawLocal_ = addFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); return true; });
-    t["dupFrame"] = flip([](Engine& e, Content& c) { e.drawLocal_ = duplicateFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); return true; });
+    t["addFrame"] = flip([](Engine& e, Content& c) {
+      if (e.drawFt_ < 0 || e.drawFt_ >= int(c.ftracks.size())) return false;
+      e.drawLocal_ = addFrame(*e.mv_, c, e.drawFt_, e.drawLocal_);
+      return true;
+    });
+    t["dupFrame"] = flip([](Engine& e, Content& c) {
+      if (e.drawFt_ < 0 || e.drawFt_ >= int(c.ftracks.size())) return false;
+      if (!frameAt(c.ftracks[e.drawFt_], e.drawLocal_)) return false;
+      e.drawLocal_ = duplicateFrame(*e.mv_, c, e.drawFt_, e.drawLocal_);
+      return true;
+    });
     t["addFrameLeft"] = flip([](Engine& e, Content& c) {
+      if (e.drawFt_ < 0 || e.drawFt_ >= int(c.ftracks.size())) return false;
       const Id art = e.mv_->newArt();
       const int at = insertFrameAt(*e.mv_, c, e.drawFt_, e.drawLocal_, art);
       if (at < 0) return false;
@@ -400,6 +410,7 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
       return true;
     });
     t["addFrameRight"] = flip([](Engine& e, Content& c) {
+      if (e.drawFt_ < 0 || e.drawFt_ >= int(c.ftracks.size())) return false;
       const Id art = e.mv_->newArt();
       const int at = insertFrameAt(*e.mv_, c, e.drawFt_, std::min(c.dur, e.drawLocal_ + 1), art);
       if (at < 0) return false;
@@ -430,7 +441,21 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
     };
     t["pasteFrameLeft"] = [pasteFrame](Engine& e, S, R) { return pasteFrame(e, 0); };
     t["pasteFrameRight"] = [pasteFrame](Engine& e, S, R) { return pasteFrame(e, 1); };
-    t["delFrame"] = flip([](Engine& e, Content& c) { return deleteFrame(c, e.drawFt_, e.drawLocal_); });
+    t["delFrame"] = flip([](Engine& e, Content& c) {
+      const int ft = e.drawFt_;
+      if (ft < 0 || ft >= int(c.ftracks.size())) return false;
+      const int removedAt = e.drawLocal_;
+      if (!deleteFrame(c, ft, removedAt)) return false;
+      const auto& frames = c.ftracks[ft].frames;
+      if (frames.empty()) {
+        e.drawLocal_ = 0;
+      } else if (const Frame* next = frameAt(c.ftracks[ft], std::min(removedAt, c.dur - 1))) {
+        e.drawLocal_ = next->start;
+      } else {
+        e.drawLocal_ = frames.back().start;
+      }
+      return true;
+    });
     t["clearFrame"] = flip([](Engine& e, Content& c) { return clearFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); });
     t["splitFrame"] = flip([](Engine& e, Content& c) { return splitFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); });
     t["fillDur"] = flip([](Engine& e, Content& c) { return fillDuration(c, e.drawFt_, e.drawLocal_); });

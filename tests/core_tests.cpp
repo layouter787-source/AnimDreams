@@ -86,7 +86,7 @@ static void testEdit() {
   Id tr = addTrack(m);
   Id fb = addFlipbook(m, tr, 0, 0);
   Content& c = *findContent(m, fb);
-  CHECK(c.dur == 12 && c.ftracks.size() == 1);
+  CHECK(c.dur == 1 && c.ftracks.size() == 1 && c.ftracks[0].frames.empty());
   CHECK(addFlipbook(m, tr, 5, 0) == 0);  // sobreposição
   int t = addFrame(m, c, 0, 0);          // célula vazia -> cria aqui
   CHECK(t == 0 && c.ftracks[0].frames.size() == 1);
@@ -100,8 +100,9 @@ static void testEdit() {
   const Id firstArt = c.ftracks[0].frames[0].art;
   CHECK(flipFrames(c, 0, 0, 100) && c.ftracks[0].frames.back().art == firstArt);
   CHECK(deleteFrame(c, 0, 0));
-  Id right = splitContent(m, fb, 6);
-  CHECK(right != 0 && findContent(m, fb)->dur == 6 && findContent(m, right)->start == 6);
+  CHECK(c.dur == 5);  // apagar um frame também reduz a duração do flipbook
+  Id right = splitContent(m, fb, 3);
+  CHECK(right != 0 && findContent(m, fb)->dur == 3 && findContent(m, right)->start == 3);
   CHECK(moveContent(m, right, 30, tr) && findContent(m, right)->start == 30);
   CHECK(!moveContent(m, right, 3, tr));
   Id dup = duplicateContent(m, fb);
@@ -180,6 +181,10 @@ static void testEngine() {
   // novo quadro + duplicar + reprodução
   CHECK(e.command("addFrame", "", {}));
   CHECK(e.command("dupFrame", "", {}));
+  CHECK(e.drawLocalFrame() == 2);
+  CHECK(e.command("delFrame", "", {}));
+  CHECK(e.drawLocalFrame() == 1);
+  e.withMovie([&](Movie& m) { CHECK(m.s.tracks[0].contents[0].ftracks[0].frames.size() == 2); });
   CHECK(e.command("exitDraw", "", {}));
   CHECK(e.command("play", "", {1}));
   for (int i = 0; i < 10; ++i) e.tick(0.05);
