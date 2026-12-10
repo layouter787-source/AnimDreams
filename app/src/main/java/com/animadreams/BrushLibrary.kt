@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -61,7 +62,7 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Text("ESTABILIZAÇÃO DO TRAÇO", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Desligado" to 0, "Fluxo" to 1, "Corda" to 2).forEach { (name, id) ->
+                    listOf("Desligado" to 0, "Smoothing" to 1).forEach { (name, id) ->
                         FilterChip(
                             selected = draw.stabilizer == id,
                             onClick = { Core.cmd("stabilizer", id) },
@@ -70,14 +71,9 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
                     }
                 }
                 if (draw.stabilizer == 1) {
-                    Text("Suavidade ${(draw.streamline * 100).toInt()}%", color = Ink, fontSize = 12.sp)
-                    Slider(draw.streamline, { Core.cmd("brushStreamline", it) }, valueRange = 0f..0.95f,
+                    Text("Suavização ${(draw.smoothing * 100).toInt()}%", color = Ink, fontSize = 12.sp)
+                    Slider(draw.streamline, { Core.cmd("brushSmoothing", it) }, valueRange = 0f..1f,
                         colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
-                } else if (draw.stabilizer == 2) {
-                    Text("Comprimento da corda: ${draw.ropeLength.toInt()} px", color = Ink, fontSize = 12.sp)
-                    Slider(draw.ropeLength, { Core.cmd("ropeLength", it) }, valueRange = 4f..120f,
-                        colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
-                    Text("A ponta do traço segue o cursor através de uma corda virtual. Quanto maior o comprimento, maior a filtragem.", color = Muted, fontSize = 11.sp)
                 } else {
                     Text("O traço segue diretamente a caneta.", color = Muted, fontSize = 11.sp)
                 }

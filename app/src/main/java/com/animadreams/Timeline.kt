@@ -47,7 +47,7 @@ fun Timeline(
     var scrollX by remember { mutableFloatStateOf(0f) }
     var scrollY by remember { mutableFloatStateOf(0f) }
     var dst by remember { mutableStateOf<DragS?>(null) }
-    var audioDst by remember { mutableStateOf<AudioDragS?>(null) } }
+    var audioDst by remember { mutableStateOf<AudioDragS?>(null) }
     var lasso by remember { mutableStateOf<List<Offset>>(emptyList()) }
     val tm = rememberTextMeasurer()
     val rows = remember(ui) {
