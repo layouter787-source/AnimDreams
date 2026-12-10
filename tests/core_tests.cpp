@@ -40,7 +40,7 @@ static void testKeyframes() {
 
 static void testBrush() {
   Bitmap bm(512, 512);
-  BrushParams p; p.size = 20; p.opacity = 0.5f; p.hardness = 1; p.streamline = 0;
+  BrushParams p; p.size = 20; p.opacity = 0.5f; p.hardness = 1; p.smoothing = 0;
   Stroke s(bm, p);
   for (int i = 0; i <= 40; ++i) s.add({50.f + i * 8, 100.f}, 1.0f);
   s.finish();

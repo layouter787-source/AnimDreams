@@ -1,5 +1,5 @@
 #pragma once
-// Motor de pincel: suavização (streamline), espaçamento, pressão, buffer de traço
+// Motor de pincel: suavização ajustável, espaçamento, pressão, buffer de traço
 // (a opacidade do pincel não acumula entre carimbos do mesmo traço) e deltas para desfazer.
 #include <unordered_map>
 #include <vector>
