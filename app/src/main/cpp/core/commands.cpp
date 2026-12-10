@@ -404,6 +404,7 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
     t["brushPreset"] = [](Engine& e, S, R a) {
       const int id = std::clamp(int(A(a, 0)), 0, int(BrushPreset::Count) - 1);
       e.brush_.preset = BrushPreset(id);
+      if (id < int(BrushPreset::SoftEraser)) e.brush_.kind = BrushKind::Paint;
       e.brush_.scatter = (id == int(BrushPreset::Foliage) || id == int(BrushPreset::Grass) ||
                           id == int(BrushPreset::TextureDots) || id == int(BrushPreset::Sparkle)) ? 0.22f : 0.0f;
       switch (BrushPreset(id)) {
