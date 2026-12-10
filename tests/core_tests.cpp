@@ -146,7 +146,7 @@ static void testEngine() {
   CHECK(e.command("enterDraw", "", {double(cid)}));
   CHECK(e.command("brushSize", "", {30}));
   CHECK(e.command("audioAdd", "/tmp/test-audio.wav", {24, 36}));
-  CHECK(e.stateJson().find("\\"audio\\":[{") != std::string::npos);
+  CHECK(e.stateJson().find("\"audio\":[{") != std::string::npos);
   Id audioId = 0;
   e.withMovie([&](Movie& m) { audioId = m.s.audioClips.back().id; });
   CHECK(e.command("audioMove", "", {double(audioId), 30}));

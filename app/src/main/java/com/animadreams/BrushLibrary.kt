@@ -72,7 +72,7 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
                 }
                 if (draw.stabilizer == 1) {
                     Text("Suavização ${(draw.smoothing * 100).toInt()}%", color = Ink, fontSize = 12.sp)
-                    Slider(draw.streamline, { Core.cmd("brushSmoothing", it) }, valueRange = 0f..1f,
+                    Slider(draw.smoothing, { Core.cmd("brushSmoothing", it) }, valueRange = 0f..1f,
                         colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
                 } else {
                     Text("O traço segue diretamente a caneta.", color = Muted, fontSize = 11.sp)
