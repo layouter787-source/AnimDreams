@@ -7,6 +7,7 @@ import org.json.JSONObject
 data class MovieItem(val path: String, val name: String, val w: Int, val h: Int, val fps: Int, val frames: Int, val thumb: String)
 data class Transport(val playhead: Int = 0, val playing: Boolean = false, val drawLocal: Int = 0, val export: Int = 0)
 data class Frame(val start: Int, val dur: Int, val art: Int, val ver: Long)
+data class AudioClipS(val id: Int, val name: String, val path: String, val start: Int, val dur: Int, val gain: Float) { val end get() = start + dur }
 data class FTrack(val name: String, val visible: Boolean, val opacity: Float, val frames: List<Frame>)
 data class KeyS(val frame: Int, val ease: Int, val v: List<Float>)
 data class KeyTrackS(val kind: Int, val keys: List<KeyS>)
@@ -25,7 +26,7 @@ data class Ui(
     val duration: Int = 12, val mode: Int = 0, val space: Int = 0, val sel: Int = 0, val multi: Set<Int> = emptySet(),
     val canUndo: Boolean = false, val canRedo: Boolean = false, val clip: Boolean = false, val motionFilter: Float = 0.3f,
     val tracks: List<TrackS> = emptyList(), val draw: DrawS = DrawS(0, 0, 0, 14f, 1f, 0.85f, 0xFF14151A.toInt(), true),
-    val version: Long = 0,
+    val version: Long = 0, val audioClips: List<AudioClipS> = emptyList(),
 ) {
     val selected: ContentS? get() = tracks.firstNotNullOfOrNull { t -> t.contents.firstOrNull { it.id == sel } }
     val drawing: ContentS? get() = tracks.firstNotNullOfOrNull { t -> t.contents.firstOrNull { it.id == draw.content } }
@@ -42,6 +43,9 @@ fun parseUi(json: String, version: Long): Ui {
     if (!o.optBoolean("open")) return Ui(version = version)
     val m = o.getJSONObject("movie")
     val d = o.getJSONObject("draw")
+    val audio = o.optJSONArray("audio")?.mapObj { a ->
+        AudioClipS(a.getInt("id"), a.getString("name"), a.getString("path"), a.getInt("start"), a.getInt("dur"), a.optDouble("gain", 1.0).toFloat())
+    } ?: emptyList()
     val tracks = o.getJSONArray("tracks").mapObj { t ->
         TrackS(t.getInt("id"), t.getString("name"), t.getBoolean("visible"), t.getJSONArray("contents").mapObj { c ->
             ContentS(
@@ -67,6 +71,6 @@ fun parseUi(json: String, version: Long): Ui {
             d.getDouble("hardness").toFloat(), d.getLong("color").toInt(), d.getBoolean("onionOn"),
             d.optDouble("streamline", 0.35).toFloat(), d.optInt("stabilizer", 1),
             d.optDouble("ropeLength", 24.0).toFloat(), d.optInt("preset", 0)),
-        version,
+        version, audio,
     )
 }

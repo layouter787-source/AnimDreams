@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
 private class TRow(val track: TrackS, val index: Int, val y: Float, val lanes: List<KeyTrackS>)
 private class Hit(val c: ContentS, val mode: Int, val row: TRow)
 private class DragS(val id: Int, val mode: Int, val dF: Int, val row: Int)
+private class AudioDragS(val id: Int, val dF: Int)
 
 private val KeyNames = listOf("Move & Scale", "Opacity", "Gaussian Blur", "HSB")
 
@@ -46,6 +47,7 @@ fun Timeline(
     var scrollX by remember { mutableFloatStateOf(0f) }
     var scrollY by remember { mutableFloatStateOf(0f) }
     var dst by remember { mutableStateOf<DragS?>(null) }
+    var audioDst by remember { mutableStateOf<AudioDragS?>(null) } }
     var lasso by remember { mutableStateOf<List<Offset>>(emptyList()) }
     val tm = rememberTextMeasurer()
     val rows = remember(ui) {
@@ -60,6 +62,16 @@ fun Timeline(
     fun frameAt(x: Float) = max(0, floor((x + scrollX) / ppf).toInt())
     fun rowTop(r: TRow) = rulerH + r.y - scrollY
     fun rowAt(y: Float) = rows.firstOrNull { y >= rowTop(it) && y < rowTop(it) + rowH }
+    val contentBottom = rows.lastOrNull()?.let { it.y + rowH + it.lanes.size * laneH } ?: 0f
+    fun audioTop() = rulerH + contentBottom - scrollY
+    fun audioHit(p: Offset): AudioClipS? {
+        if (p.y < audioTop() || p.y > audioTop() + 44f * d) return null
+        return ui.audioClips.firstOrNull { clip ->
+            val x0 = clip.start * ppf - scrollX
+            val x1 = clip.end * ppf - scrollX
+            p.x in x0..x1
+        }
+    }
 
     fun hit(p: Offset): Hit? {
         val r = rowAt(p.y) ?: return null
@@ -93,6 +105,7 @@ fun Timeline(
                 val inRuler = start.y < rulerH
                 val h = if (inRuler || lassoOn) null else hit(start)
                 val kh = if (inRuler || lassoOn) null else keyAt(start)
+                val ah = if (inRuler || lassoOn) null else audioHit(start)
                 var moved = false
                 var acc = Offset.Zero
                 if (inRuler) Core.cmd("seek", frameAt(start.x))
@@ -105,17 +118,21 @@ fun Timeline(
                     when {
                         inRuler -> Core.cmd("seek", frameAt(ch.position.x))
                         lassoOn -> lasso = lasso + ch.position
+                        ah != null && moved -> audioDst = AudioDragS(ah.id, (acc.x / ppf).roundToInt())
                         h != null && moved -> dst = DragS(h.c.id, h.mode, (acc.x / ppf).roundToInt(), rowAt(ch.position.y)?.index ?: h.row.index)
                         moved -> { scrollX = max(0f, scrollX - dp.x); scrollY = max(0f, scrollY - dp.y) }
                     }
                 }
                 val dg = dst
+                val ad = audioDst
                 if (lassoOn && lasso.size > 2) {
                     val pts = lasso.flatMap { p ->
                         val r = rows.lastOrNull { rowTop(it) <= p.y } ?: rows.first()
                         listOf(((p.x + scrollX) / ppf).toDouble(), r.index + ((p.y - rowTop(r)) / rowH).coerceIn(0f, 1f).toDouble())
                     }
                     Core.cmd("multiLasso", *pts.toTypedArray())
+                } else if (ad != null && ah != null) {
+                    Core.cmd("audioMove", ad.id, max(0, ah.start + ad.dF))
                 } else if (dg != null && h != null) {
                     val c = h.c
                     val track = rows.getOrNull(dg.row)?.track?.id ?: h.row.track.id
@@ -127,11 +144,13 @@ fun Timeline(
                 } else if (!moved && !inRuler && !lassoOn) {
                     when {
                         kh != null -> { onKey(kh); Core.cmd("seek", (selC?.start ?: 0) + kh.second) }
+                        ah != null -> Core.cmd("seek", ah.start)
                         h != null -> { Core.cmd("selectContent", h.c.id); onKey(null) }
                         else -> { Core.cmd("selectContent", 0); Core.cmd("seek", frameAt(start.x)); onKey(null) }
                     }
                 }
                 dst = null
+                audioDst = null
                 lasso = emptyList()
             }
         },
@@ -174,6 +193,20 @@ fun Timeline(
                     drawPath(dia, if (selKey == (kt.kind to k.frame)) Accent else col)
                 }
             }
+        }
+        // faixa de áudio separada dos conteúdos visuais
+        val ay = audioTop()
+        drawRect(Color(0xFFF0F6F5), Offset(0f, ay), Size(size.width, 44f * d))
+        drawLine(Color(0xFFD5E5E1), Offset(0f, ay), Offset(size.width, ay), 1f)
+        drawText(tm, "ÁUDIO", Offset(7f * d, ay + 3f * d), TextStyle(color = Muted, fontSize = 9.sp))
+        for (clip in ui.audioClips) {
+            val drag = audioDst?.takeIf { it.id == clip.id }
+            val start = (clip.start + (drag?.dF ?: 0)).coerceAtLeast(0)
+            val x = start * ppf - scrollX
+            val width = max(1, clip.dur) * ppf
+            val top = ay + 13f * d
+            drawRoundRect(Color(0xFF2D9C87), Offset(x, top), Size(width, 25f * d), CornerRadius(6f * d))
+            drawText(tm, clip.name, Offset(x + 6f * d, top + 4f * d), TextStyle(color = Color.White, fontSize = 10.sp), maxLines = 1, size = Size(max(8f, width - 10f * d), 18f * d))
         }
         // régua
         drawRect(Panel, Offset.Zero, Size(size.width, rulerH))

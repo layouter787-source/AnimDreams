@@ -2,10 +2,15 @@ package com.animadreams
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -34,13 +39,20 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.sqrt
 
 @Composable
 fun Editor(onExit: () -> Unit) {
+    val context = LocalContext.current
+    var pendingAudio by remember { mutableStateOf<Uri?>(null) }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { pendingAudio = it }
     var ui by remember { mutableStateOf(Core.ui()) }
     var tr by remember { mutableStateOf(Transport()) }
     var selKey by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -54,13 +66,75 @@ fun Editor(onExit: () -> Unit) {
             delay(30)
         }
     }
+    LaunchedEffect(pendingAudio) {
+        val uri = pendingAudio ?: return@LaunchedEffect
+        pendingAudio = null
+        try {
+            val imported = withContext(Dispatchers.IO) {
+                val audioDir = File(context.filesDir, "audio").apply { mkdirs() }
+                val suffix = context.contentResolver.getType(uri)?.substringAfter('/')?.takeIf { it.matches(Regex("[A-Za-z0-9.+-]+")) } ?: "audio"
+                val target = File(audioDir, "audio_${UUID.randomUUID()}.$suffix")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                } ?: error("Não foi possível abrir o ficheiro de áudio.")
+                val retriever = MediaMetadataRetriever()
+                val durationMs = try {
+                    retriever.setDataSource(target.absolutePath)
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 3000L
+                } finally { retriever.release() }
+                target to durationMs
+            }
+            val durationFrames = max(1, (imported.second * ui.fps / 1000L).toInt())
+            Core.text("audioAdd", imported.first.absolutePath, nativeTransport().getOrNull(0) ?: 0, durationFrames)
+            Toast.makeText(context, "Áudio adicionado à timeline", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(context, "Falha ao importar áudio: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+    LaunchedEffect(tr.playing, ui.audioClips, ui.space) {
+        if (!tr.playing || ui.space != 0 || ui.audioClips.isEmpty()) return@LaunchedEffect
+        val players = withContext(Dispatchers.IO) {
+            ui.audioClips.mapNotNull { clip ->
+                runCatching {
+                    MediaPlayer().apply {
+                        setDataSource(clip.path)
+                        setVolume(clip.gain, clip.gain)
+                        prepare()
+                    }
+                }.getOrNull()?.let { clip to it }
+            }
+        }
+        val started = mutableSetOf<Int>()
+        try {
+            while (isActive) {
+                val frame = nativeTransport().getOrNull(0) ?: 0
+                players.forEachIndexed { index, (clip, player) ->
+                    if (frame < clip.start && index in started) {
+                        runCatching { player.pause(); player.seekTo(0) }
+                        started.remove(index)
+                    }
+                    if (frame >= clip.start && frame < clip.end && index !in started) {
+                        runCatching { player.seekTo(((frame - clip.start) * 1000 / ui.fps).coerceAtLeast(0)); player.start() }
+                        started.add(index)
+                    }
+                    if (frame >= clip.end && index in started) {
+                        runCatching { player.pause() }
+                        started.remove(index)
+                    }
+                }
+                delay(20)
+            }
+        } finally {
+            players.forEach { (_, player) -> runCatching { player.stop() }; player.release() }
+        }
+    }
     BackHandler { if (ui.space == 1) Core.cmd("exitDraw") else onExit() }
     Column(Modifier.fillMaxSize().background(Bg).systemBarsPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView({ EngineSurface(it) }, Modifier.fillMaxSize())
             if (ui.space == 0) StageBar(ui, tr, onExit) else DrawOverlay(ui)
         }
-        if (ui.space == 0) TimelinePanel(ui, tr, selKey, { selKey = it }, panelH) { panelH = it }
+        if (ui.space == 0) TimelinePanel(ui, tr, selKey, { selKey = it }, panelH, { panelH = it }, onAddAudio = { audioPicker.launch(arrayOf("audio/*")) })
         else FlipPanel(ui, tr)
     }
 }
@@ -119,7 +193,7 @@ private fun BoxScope.StageBar(ui: Ui, tr: Transport, onExit: () -> Unit) {
 }
 
 @Composable
-private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey: (Pair<Int, Int>?) -> Unit, h: Dp, setH: (Dp) -> Unit) {
+private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey: (Pair<Int, Int>?) -> Unit, h: Dp, setH: (Dp) -> Unit, onAddAudio: () -> Unit) {
     var ppf by remember { mutableFloatStateOf(14f) }
     var lasso by remember { mutableStateOf(false) }
     var create by remember { mutableStateOf(false) }
@@ -148,6 +222,8 @@ private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey:
                         DropdownMenuItem({ Text("Flipbook") }, { Core.cmd("addFlipbook", 0, f, 0); create = false })
                         DropdownMenuItem({ Text("Drawing") }, { Core.cmd("addDrawing", 0, f, 0); create = false })
                         DropdownMenuItem({ Text("Track") }, { Core.cmd("addTrack"); create = false })
+                        HorizontalDivider()
+                        DropdownMenuItem({ Text("Importar áudio…") }, { onAddAudio(); create = false })
                     }
                 }
             }
