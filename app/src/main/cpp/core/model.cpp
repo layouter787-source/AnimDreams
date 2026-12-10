@@ -42,6 +42,7 @@ Bitmap* Movie::art(Id id) const {
 int Movie::duration() const {
   int d = fps;
   for (const auto& t : s.tracks) for (const auto& c : t.contents) d = std::max(d, c.end());
+  for (const auto& a : s.audioClips) d = std::max(d, a.end());
   return d;
 }
 

@@ -46,6 +46,16 @@ struct Content {
   KeyTrack& ensureKeyTrack(KeyKind k);
 };
 
+struct AudioClip {
+  Id id{};
+  std::string name;
+  std::string path;
+  int start{};
+  int dur{1};
+  float gain{1.0f};
+  int end() const { return start + dur; }
+};
+
 struct Track {
   Id id{};
   std::string name;
@@ -55,6 +65,7 @@ struct Track {
 
 struct Structure {
   std::vector<Track> tracks;  // tracks[0] = topo da timeline = frente do palco
+  std::vector<AudioClip> audioClips;
 };
 
 struct Movie {

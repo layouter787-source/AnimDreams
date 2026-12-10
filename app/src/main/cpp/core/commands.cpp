@@ -64,6 +64,44 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
       return ok;
     };
     t["save"] = [](Engine& e, S, R) { return e.saveLocked(false); };
+    t["audioAdd"] = [](Engine& e, S path, R a) {
+      if (path.empty() || path.size() > 4096) return false;
+      return e.edit([&] {
+        AudioClip clip;
+        clip.id = e.mv_->newId();
+        const auto slash = path.find_last_of("/\\");
+        clip.name = slash == std::string::npos ? path : path.substr(slash + 1);
+        clip.path = path;
+        clip.start = std::max(0, int(A(a, 0, e.playhead_.load())));
+        clip.dur = std::clamp(int(A(a, 1, e.mv_->fps * 3)), 1, 60 * 60 * e.mv_->fps);
+        clip.gain = 1.0f;
+        e.mv_->s.audioClips.push_back(std::move(clip));
+        return true;
+      });
+    };
+    t["audioMove"] = [](Engine& e, S, R a) {
+      return e.edit([&] {
+        const Id id = Id(A(a, 0));
+        const int start = std::max(0, int(A(a, 1)));
+        for (auto& clip : e.mv_->s.audioClips) if (clip.id == id) { clip.start = start; return true; }
+        return false;
+      });
+    };
+    t["audioDelete"] = [](Engine& e, S, R a) {
+      return e.edit([&] {
+        const auto removed = std::erase_if(e.mv_->s.audioClips, [&](const AudioClip& clip) { return clip.id == Id(A(a, 0)); });
+        return removed > 0;
+      });
+    };
+    t["audioGain"] = [](Engine& e, S, R a) {
+      return e.edit([&] {
+        for (auto& clip : e.mv_->s.audioClips) if (clip.id == Id(A(a, 0))) {
+          clip.gain = std::clamp(float(A(a, 1, 1)), 0.0f, 2.0f);
+          return true;
+        }
+        return false;
+      });
+    };
 
     // ---------- timeline ----------
     t["addTrack"] = [](Engine& e, S, R a) { return e.edit([&] { return addTrack(*e.mv_, int(A(a, 0, -1))) != 0; }); };
@@ -508,6 +546,12 @@ std::string Engine::stateJson() {
       j.endArray().endObject();
     }
     j.endArray().endObject();
+  }
+  j.endArray();
+  j.key("audio").beginArray();
+  for (const auto& a : mv_->s.audioClips) {
+    j.beginObject().field("id", a.id).field("name", a.name).field("path", a.path)
+      .field("start", a.start).field("dur", a.dur).field("gain", a.gain).endObject();
   }
   j.endArray();
   j.key("draw").beginObject().field("content", drawContent_).field("ft", drawFt_).field("local", drawLocal_)

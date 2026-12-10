@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <filesystem>
+#include <string>
 
 #include "engine.hpp"
 #include "png.hpp"
@@ -114,12 +115,15 @@ static void testIo() {
   Bitmap& bm = *m.art(c.ftracks[0].frames[0].art);
   BrushParams p; Stroke s(bm, p); s.add({100, 100}, 1); s.add({300, 200}, 1); s.finish();
   c.ensureKeyTrack(KeyKind::Opacity).set(2, {0.5f}, Easing::EaseOut);
+  m.s.audioClips.push_back(AudioClip{m.newId(), "voice.wav", "/tmp/voice.wav", 12, 48, 0.75f});
   auto bytes = serializeMovie(m);
   Movie r;
   CHECK(deserializeMovie(bytes.data(), bytes.size(), r));
   CHECK(r.name == "T" && r.s.tracks.size() == 1);
   const Content& rc = r.s.tracks[0].contents[0];
   CHECK(rc.ftracks[0].frames.size() == 1 && rc.keys.size() == 1 && rc.keys[0].keys[0].ease == Easing::EaseOut);
+  CHECK(r.s.audioClips.size() == 1 && r.s.audioClips[0].name == "voice.wav" && r.s.audioClips[0].start == 12);
+  CHECK(r.duration() >= 60);
   std::uint8_t a[4], b[4];
   bm.getPixel(100, 100, a);
   r.art(rc.ftracks[0].frames[0].art)->getPixel(100, 100, b);
@@ -141,6 +145,11 @@ static void testEngine() {
   e.withMovie([&](Movie& m) { cid = m.s.tracks[0].contents[0].id; });
   CHECK(e.command("enterDraw", "", {double(cid)}));
   CHECK(e.command("brushSize", "", {30}));
+  CHECK(e.command("audioAdd", "/tmp/test-audio.wav", {24, 36}));
+  CHECK(e.stateJson().find("\\"audio\\":[{") != std::string::npos);
+  CHECK(e.command("audioMove", "", {2, 30}));
+  CHECK(e.command("audioGain", "", {2, 0.5}));
+  CHECK(e.command("audioDelete", "", {2}));
   CHECK(e.command("color", "", {double(0xFFFF0000u)}));
   // desenha um traço em uma célula vazia: cria o quadro automaticamente
   e.touch({0, 0, 500, 350, 1, 2});

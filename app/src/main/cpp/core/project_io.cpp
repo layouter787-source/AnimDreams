@@ -8,7 +8,7 @@ namespace pd {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x4D524450;  // "PDRM"
-constexpr std::uint32_t kVersion = 1;
+constexpr std::uint32_t kVersion = 2;
 
 void writeRle(ByteWriter& w, const std::uint8_t* px) {
   ByteWriter tmp;
@@ -84,12 +84,19 @@ std::vector<std::uint8_t> serializeMovie(const Movie& m) {
       writeRle(w, t.px.data());
     });
   }
+  w.put<std::uint32_t>(std::uint32_t(m.s.audioClips.size()));
+  for (const auto& a : m.s.audioClips) {
+    w.put<std::uint32_t>(a.id); w.str(a.name); w.str(a.path);
+    w.put<std::int32_t>(a.start); w.put<std::int32_t>(a.dur); w.put(a.gain);
+  }
   return std::move(w.buf);
 }
 
 bool deserializeMovie(const std::uint8_t* data, std::size_t size, Movie& out) {
   ByteReader r(data, size);
-  if (r.get<std::uint32_t>() != kMagic || r.get<std::uint32_t>() != kVersion) return false;
+  if (r.get<std::uint32_t>() != kMagic) return false;
+  const std::uint32_t version = r.get<std::uint32_t>();
+  if (version < 1 || version > kVersion) return false;
   Movie m;
   m.name = r.str();
   m.fps = r.get<std::int32_t>(); m.width = r.get<std::int32_t>(); m.height = r.get<std::int32_t>();
@@ -148,6 +155,17 @@ bool deserializeMovie(const std::uint8_t* data, std::size_t size, Movie& out) {
       if (!readRle(r, bm->ensure(tx, ty))) return false;
     }
     m.arts[id] = std::move(bm);
+  }
+  if (version >= 2) {
+    const auto audioCount = r.get<std::uint32_t>();
+    if (audioCount > 10000) return false;
+    for (std::uint32_t i = 0; i < audioCount && r.ok; ++i) {
+      AudioClip a;
+      a.id = r.get<std::uint32_t>(); a.name = r.str(); a.path = r.str();
+      a.start = r.get<std::int32_t>(); a.dur = r.get<std::int32_t>(); a.gain = r.get<float>();
+      if (a.start < 0 || a.dur < 1 || a.gain < 0.0f || a.gain > 2.0f) return false;
+      m.s.audioClips.push_back(std::move(a));
+    }
   }
   if (!r.ok) return false;
   out = std::move(m);
