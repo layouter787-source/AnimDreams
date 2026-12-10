@@ -371,6 +371,14 @@ void GlRenderer::draw() {
       post.disc(rot, 9.0f, acc);
       for (int i = 0; i < 4; ++i) { post.rect(q[i], 9.0f, acc); post.rect(q[i], 6.5f, {1, 1, 1, 1}); }
     }
+    if (s.ropeActive) {
+      const Vec2 a = s.view.apply(s.ropeFrom);
+      const Vec2 b = s.view.apply(s.ropeTo);
+      const Color rope{0.95f, 0.43f, 0.16f, 0.88f};
+      post.line(a, b, 1.6f, rope);
+      post.disc(a, 3.6f, rope);
+      post.disc(b, 2.2f, {0.95f, 0.43f, 0.16f, 0.55f});
+    }
     flush(post);
   }
   eglSwapBuffers(dpy_, surf_);
