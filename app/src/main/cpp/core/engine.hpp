@@ -115,6 +115,8 @@ class Engine {
   Id selContent_{0};
   std::set<Id> multi_;
   std::vector<Content> clipboard_;
+  Id frameClipboard_{0};
+  bool hasFrameClipboard_{false};
   Id drawContent_{0};
   int drawFt_{0};
   std::atomic<int> drawLocal_{0};
