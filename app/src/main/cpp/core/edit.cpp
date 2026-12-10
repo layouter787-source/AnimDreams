@@ -219,7 +219,7 @@ int addFrame(Movie& m, Content& c, int ft, int t) {
   const int pos = f->start + f->dur;  // insere depois, empurrando os seguintes
   for (auto& g : tr.frames) if (g.start >= pos) g.start += 1;
   insertSorted(tr, Frame{pos, 1, m.newArt()});
-  c.dur = std::max(c.dur, pos + 1);
+  c.dur = std::max(c.dur + 1, pos + 1);
   return pos;
 }
 
@@ -232,7 +232,7 @@ int duplicateFrame(Movie& m, Content& c, int ft, int t) {
   const Id art = f->art ? m.cloneArt(f->art) : 0;
   for (auto& g : tr.frames) if (g.start >= pos) g.start += 1;
   insertSorted(tr, Frame{pos, 1, art});
-  c.dur = std::max(c.dur, pos + 1);
+  c.dur = std::max(c.dur + 1, pos + 1);
   return pos;
 }
 

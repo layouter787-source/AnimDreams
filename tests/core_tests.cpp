@@ -95,8 +95,10 @@ static void testEdit() {
   setFrameDuration(c, 0, 1, 4);
   CHECK(frameAt(c.ftracks[0], 4) != nullptr);
   CHECK(splitFrame(m, c, 0, 3) && c.ftracks[0].frames.size() == 3);
+  const int durationBeforeDuplicate = c.dur;
   t = duplicateFrame(m, c, 0, 0);
   CHECK(t == 1 && c.ftracks[0].frames.size() == 4 && c.ftracks[0].frames[1].art != c.ftracks[0].frames[0].art);
+  CHECK(c.dur == durationBeforeDuplicate + 1);
   const Id firstArt = c.ftracks[0].frames[0].art;
   CHECK(flipFrames(c, 0, 0, 100) && c.ftracks[0].frames.back().art == firstArt);
   CHECK(deleteFrame(c, 0, 0));
