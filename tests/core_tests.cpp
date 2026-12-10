@@ -87,7 +87,7 @@ static void testEdit() {
   Id fb = addFlipbook(m, tr, 0, 0);
   Content& c = *findContent(m, fb);
   CHECK(c.dur == 1 && c.ftracks.size() == 1 && c.ftracks[0].frames.empty());
-  CHECK(addFlipbook(m, tr, 5, 0) == 0);  // sobreposição
+  CHECK(addFlipbook(m, tr, 0, 0) == 0);  // sobreposição no mesmo início
   int t = addFrame(m, c, 0, 0);          // célula vazia -> cria aqui
   CHECK(t == 0 && c.ftracks[0].frames.size() == 1);
   t = addFrame(m, c, 0, 0);              // frame existente -> insere depois
