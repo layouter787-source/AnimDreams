@@ -138,8 +138,7 @@ fun Editor(onExit: () -> Unit) {
             AndroidView({ EngineSurface(it) }, Modifier.fillMaxSize())
             if (ui.space == 0) StageBar(ui, tr, onExit) else DrawOverlay(ui)
         }
-        if (ui.space == 0) TimelinePanel(ui, tr, selKey, { selKey = it }, selectedAudioId, { selectedAudioId = it ?: 0 }, panelH, { panelH = it }, onAddAudio = { audioPicker.launch(arrayOf("audio/*")) })
-        else FlipPanel(ui, tr)
+        TimelinePanel(ui, tr, selKey, { selKey = it }, selectedAudioId, { selectedAudioId = it ?: 0 }, panelH, { panelH = it }, onAddAudio = { audioPicker.launch(arrayOf("audio/*")) })
     }
 }
 
@@ -203,7 +202,13 @@ private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey:
     var lasso by remember { mutableStateOf(false) }
     var create by remember { mutableStateOf(false) }
     val hNow by rememberUpdatedState(h)
-    val f = tr.playhead
+    val activeFlipbook = ui.selected?.takeIf { it.type == 0 }
+        ?: ui.drawing?.takeIf { it.type == 0 }
+        ?: ui.tracks.asSequence().flatMap { it.contents.asSequence() }.firstOrNull { it.type == 0 }
+    val frameCursor = if (ui.space == 1) tr.drawLocal else tr.playhead
+    val timelineTransport = if (ui.space == 1 && activeFlipbook != null)
+        tr.copy(playhead = activeFlipbook.start + tr.drawLocal) else tr
+    val f = frameCursor
     Surface(Modifier.fillMaxWidth().height(h), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = Panel, shadowElevation = 14.dp) {
         Column {
             Box(Modifier.fillMaxWidth().height(20.dp).pointerInput(Unit) { detectVerticalDragGestures { _, dy -> setH((hNow - dy.toDp()).coerceIn(200.dp, 560.dp)) } }, Alignment.Center) {
@@ -224,7 +229,7 @@ private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey:
                 Box {
                     IcBtn(Ic.Plus, { create = true }, tint = Accent)
                     DropdownMenu(create, { create = false }) {
-                        DropdownMenuItem({ Text("Flipbook") }, { Core.cmd("addFlipbook", 0, f, 0); create = false })
+                        DropdownMenuItem({ Text("Flipbook") }, { Core.cmd("addFlipbookTimeline", 0, tr.playhead, 0); create = false })
                         DropdownMenuItem({ Text("Drawing") }, { Core.cmd("addDrawing", 0, f, 0); create = false })
                         DropdownMenuItem({ Text("Track") }, { Core.cmd("addTrack"); create = false })
                         HorizontalDivider()
@@ -232,7 +237,8 @@ private fun TimelinePanel(ui: Ui, tr: Transport, selKey: Pair<Int, Int>?, onKey:
                     }
                 }
             }
-            Box(Modifier.weight(1f)) { Timeline(ui, tr, ppf, lasso, selKey, onKey, selectedAudioId, onAudioSelect) }
+            Box(Modifier.weight(1f)) { Timeline(ui, timelineTransport, ppf, lasso, selKey, onKey, selectedAudioId, onAudioSelect) }
+            FrameStrip(ui, tr, activeFlipbook)
             ContextBar(ui, selKey, onKey, selectedAudioId, onAudioSelect)
             Box(Modifier.fillMaxWidth().padding(bottom = 10.dp), Alignment.Center) {
                 Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFFF0F1F5)) {
@@ -265,7 +271,7 @@ private fun ContextBar(ui: Ui, selKey: Pair<Int, Int>?, onKey: (Pair<Int, Int>?)
             Chip("Fechar", onClick = { onAudioSelect(null) })
         } else when (ui.mode) {
             0 -> {
-                if (sel?.type == 0) Chip("Edit", Ic.Pencil, on = true) { Core.cmd("enterDraw", sel.id) }
+                if (sel?.type == 0 && ui.space == 0) Chip("Edit", Ic.Pencil, on = true) { Core.cmd("enterDraw", sel.id) }
                 Chip("Duplicate", Ic.Copy, enabled = sel != null) { Core.cmd("dupContent", sel?.id ?: 0) }
                 Chip("Split", Ic.Split, enabled = sel != null) { Core.cmd("splitContent", sel?.id ?: 0) }
                 Chip("Copy", Ic.Copy, enabled = any) { Core.cmd("copy") }
@@ -396,101 +402,145 @@ private fun thumbBitmap(art: Int): ImageBitmap? {
 }
 
 @Composable
-private fun FlipPanel(ui: Ui, tr: Transport) {
-    val c = ui.drawing
+private fun FrameStrip(ui: Ui, tr: Transport, c: ContentS?) {
     if (c == null) {
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = Panel) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Este projeto ainda não tem um flipbook.", color = Ink, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                Button(onClick = { Core.cmd("startDraw") }) { Text("Criar flipbook") }
-            }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Frames", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Spacer(Modifier.width(10.dp))
+            Text("Nenhum flipbook criado", color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.weight(1f))
+            Chip("Adicionar flipbook", Ic.Plus) { Core.cmd("addFlipbookTimeline", 0, tr.playhead, 0) }
         }
         return
     }
-    var menu by remember { mutableStateOf(false) }
-    var frameMenuAt by remember { mutableIntStateOf(-1) }
-    var frameMenuTrack by remember { mutableIntStateOf(-1) }
+
+    var menu by remember(c.id) { mutableStateOf(false) }
+    var frameMenuAt by remember(c.id) { mutableIntStateOf(-1) }
+    var frameMenuTrack by remember(c.id) { mutableIntStateOf(-1) }
     val trackStates = remember(c.id, c.ftracks.size) { List(c.ftracks.size) { androidx.compose.foundation.lazy.LazyListState() } }
-    LaunchedEffect(tr.drawLocal, ui.draw.ft) {
-        trackStates.getOrNull(ui.draw.ft)?.animateScrollToItem(max(0, tr.drawLocal - 3))
+    val localNow = if (ui.space == 1) tr.drawLocal.coerceIn(0, max(0, c.dur - 1))
+        else (tr.playhead - c.start).coerceIn(0, max(0, c.dur - 1))
+    val activeTrack = ui.draw.ft.coerceIn(0, max(0, c.ftracks.size - 1))
+    val currentFrame = c.ftracks.getOrNull(activeTrack)?.frames?.firstOrNull {
+        localNow >= it.start && localNow < it.start + it.dur
     }
-    val cur = c.ftracks.getOrNull(ui.draw.ft)?.frames?.firstOrNull { tr.drawLocal >= it.start && tr.drawLocal < it.start + it.dur }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = Panel, shadowElevation = 14.dp) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ Core.cmd("play", if (tr.playing) 0 else 1) }) { Text(if (tr.playing) "Pause" else "Play", color = Ink, fontWeight = FontWeight.Bold) }
-                IcBtn(Ic.Prev, { Core.cmd("seek", tr.drawLocal - 1) })
-                IcBtn(Ic.Next, { Core.cmd("seek", tr.drawLocal + 1) })
-                Text("${tr.drawLocal + 1}/${c.dur}", color = Muted, fontSize = 12.sp)
-                Spacer(Modifier.weight(1f))
+
+    fun prepare(track: Int = activeTrack, local: Int = localNow) {
+        Core.cmd("frameTarget", c.id, track, local)
+    }
+    fun selectFrame(track: Int, local: Int) {
+        prepare(track, local)
+        Core.cmd("selectContent", c.id)
+        Core.cmd("seek", if (ui.space == 1) local else c.start + local)
+    }
+
+    LaunchedEffect(c.id, localNow, activeTrack) {
+        trackStates.getOrNull(activeTrack)?.animateScrollToItem(max(0, localNow - 3))
+    }
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("FRAMES", color = Ink, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            Text("  ·  ${c.name}", color = Muted, fontSize = 10.sp, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            if (ui.space == 1) {
                 IcBtn(Ic.Onion, { Core.cmd("onion", if (ui.draw.onionOn) 0 else 1, 1, 1) }, tint = if (ui.draw.onionOn) Accent else Ink)
-                Box {
-                    IcBtn(Ic.Layers, { menu = true })
-                    DropdownMenu(menu, { menu = false }) {
-                        listOf(
-                            "Duplicar frame" to { Core.cmd("dupFrame") }, "Apagar frame" to { Core.cmd("delFrame") },
-                            "Limpar frame" to { Core.cmd("clearFrame") }, "Dividir frame" to { Core.cmd("splitFrame") },
-                            "Preencher duração" to { Core.cmd("fillDur") }, "Hold +1" to { Core.cmd("setDur", (cur?.dur ?: 1) + 1) },
-                            "Hold −1" to { Core.cmd("setDur", max(1, (cur?.dur ?: 2) - 1)) }, "Inverter frames" to { Core.cmd("flipFrames", 0, c.dur) },
-                            "Nova faixa" to { Core.cmd("addFlipTrack") }, "Apagar faixa" to { Core.cmd("ftDelete", ui.draw.ft) },
-                            "Opacidade da faixa 100%" to { Core.cmd("ftOpacity", ui.draw.ft, 1f) }, "Opacidade da faixa 50%" to { Core.cmd("ftOpacity", ui.draw.ft, 0.5f) },
-                        ).forEach { (t, a) -> DropdownMenuItem({ Text(t) }, { a(); menu = false }) }
+            }
+            Chip("Novo", Ic.Plus) { prepare(); Core.cmd("addFrame") }
+            Chip("Duplicar", Ic.Copy) { prepare(); Core.cmd("dupFrame") }
+            Box {
+                IcBtn(Ic.Layers, { menu = true })
+                DropdownMenu(menu, { menu = false }) {
+                    listOf(
+                        "Apagar frame" to { prepare(); Core.cmd("delFrame") },
+                        "Limpar frame" to { prepare(); Core.cmd("clearFrame") },
+                        "Dividir duração" to { prepare(); Core.cmd("splitFrame") },
+                        "Preencher duração" to { prepare(); Core.cmd("fillDur") },
+                        "Hold +1" to { prepare(); Core.cmd("setDur", (currentFrame?.dur ?: 1) + 1) },
+                        "Hold −1" to { prepare(); Core.cmd("setDur", max(1, (currentFrame?.dur ?: 2) - 1)) },
+                        "Inverter frames" to { prepare(); Core.cmd("flipFrames", 0, c.dur) },
+                        "Nova faixa de frames" to { prepare(); Core.cmd("addFlipTrack") },
+                        "Apagar faixa de frames" to { prepare(); Core.cmd("ftDelete", activeTrack) },
+                        "Opacidade 100%" to { prepare(); Core.cmd("ftOpacity", activeTrack, 1f) },
+                        "Opacidade 50%" to { prepare(); Core.cmd("ftOpacity", activeTrack, 0.5f) },
+                    ).forEach { (label, action) ->
+                        DropdownMenuItem({ Text(label) }, { action(); menu = false })
                     }
                 }
-                IcBtn(Ic.Plus, { Core.cmd("addFrame") }, tint = Accent)
             }
-            Column(Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                c.ftracks.withIndex().reversed().forEach { (i, ft) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val col = TrackColors[i % TrackColors.size]
-                        Row(
-                            Modifier.width(96.dp).clip(RoundedCornerShape(16.dp)).background(if (ft.visible) col else Color(0xFFF0F1F5))
-                                .clickable { Core.cmd("drawFt", i) }.padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        }
+        Column(
+            Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            c.ftracks.withIndex().reversed().forEach { (i, ft) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val col = TrackColors[i % TrackColors.size]
+                    Row(
+                        Modifier.width(88.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (ft.visible) col else Color(0xFFF0F1F5))
+                            .clickable { prepare(i) }
+                            .padding(horizontal = 7.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            Modifier.size(15.dp).clip(RoundedCornerShape(4.dp))
+                                .background(Color.White).border(1.dp, Line, RoundedCornerShape(4.dp))
+                                .clickable { prepare(i); Core.cmd("ftVisible", i, if (ft.visible) 0 else 1) },
+                            Alignment.Center,
                         ) {
-                            Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Color.White).border(1.dp, Line, RoundedCornerShape(4.dp)).clickable { Core.cmd("ftVisible", i, if (ft.visible) 0 else 1) }, Alignment.Center) {
-                                if (ft.visible) Ico(Ic.Check, tint = Ink, size = 12.dp)
-                            }
-                            Text(ft.name, color = if (ft.visible) Color.White else Muted, fontSize = 11.sp, maxLines = 1)
+                            if (ft.visible) Ico(Ic.Check, tint = Ink, size = 11.dp)
                         }
-                        Spacer(Modifier.width(8.dp))
-                        LazyRow(state = trackStates[i], horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            items(c.dur) { local ->
-                                val fr = ft.frames.firstOrNull { local >= it.start && local < it.start + it.dur }
-                                val selected = i == ui.draw.ft && local == tr.drawLocal
-                                Box(
-                                    Modifier.size(44.dp, 40.dp).clip(RoundedCornerShape(8.dp)).background(if (fr != null) Color.White else Color(0xFFEDEFF4))
-                                        .border(if (selected) 2.dp else 1.dp, if (selected) Accent else Line, RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            if (selected) {
-                                                frameMenuAt = local
-                                                frameMenuTrack = i
-                                            } else {
-                                                Core.cmd("drawFt", i)
-                                                Core.cmd("seek", local)
-                                            }
-                                        },
-                                    Alignment.Center,
+                        Text(ft.name, color = if (ft.visible) Color.White else Muted, fontSize = 10.sp, maxLines = 1)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    LazyRow(
+                        state = trackStates[i],
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        items(c.dur) { local ->
+                            val fr = ft.frames.firstOrNull { local >= it.start && local < it.start + it.dur }
+                            val selected = i == activeTrack && local == localNow
+                            Box(
+                                Modifier.size(42.dp, 36.dp).clip(RoundedCornerShape(7.dp))
+                                    .background(if (fr != null) Color.White else Color(0xFFEDEFF4))
+                                    .border(if (selected) 2.dp else 1.dp, if (selected) Accent else Line, RoundedCornerShape(7.dp))
+                                    .clickable {
+                                        if (selected) {
+                                            frameMenuAt = local
+                                            frameMenuTrack = i
+                                        } else selectFrame(i, local)
+                                    },
+                                Alignment.Center,
+                            ) {
+                                if (fr != null && fr.art != 0) {
+                                    val bmp = remember(fr.art, fr.ver) { thumbBitmap(fr.art) }
+                                    if (bmp != null) Image(
+                                        bmp, null, Modifier.fillMaxSize().padding(2.dp),
+                                        contentScale = ContentScale.Fit,
+                                        alpha = if (local == fr.start) 1f else 0.35f,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = frameMenuAt == local && frameMenuTrack == i,
+                                    onDismissRequest = { frameMenuAt = -1; frameMenuTrack = -1 },
                                 ) {
-                                    if (fr != null && fr.art != 0) {
-                                        val bmp = remember(fr.art, fr.ver) { thumbBitmap(fr.art) }
-                                        if (bmp != null) Image(bmp, null, Modifier.fillMaxSize().padding(2.dp), contentScale = ContentScale.Fit, alpha = if (local == fr.start) 1f else 0.35f)
-                                    }
-                                    DropdownMenu(
-                                        expanded = frameMenuAt == local && frameMenuTrack == i,
-                                        onDismissRequest = { frameMenuAt = -1; frameMenuTrack = -1 },
-                                    ) {
-                                        DropdownMenuItem({ Text("Apagar frame") }, { Core.cmd("delFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        DropdownMenuItem({ Text("Copiar") }, { Core.cmd("copyFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        DropdownMenuItem({ Text("Duplicar") }, { Core.cmd("dupFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        HorizontalDivider()
-                                        DropdownMenuItem({ Text("Colar à esquerda") }, { Core.cmd("pasteFrameLeft"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        DropdownMenuItem({ Text("Colar à direita") }, { Core.cmd("pasteFrameRight"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        HorizontalDivider()
-                                        DropdownMenuItem({ Text("Novo frame à esquerda") }, { Core.cmd("addFrameLeft"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                        DropdownMenuItem({ Text("Novo frame à direita") }, { Core.cmd("addFrameRight"); frameMenuAt = -1; frameMenuTrack = -1 })
-                                    }
+                                    DropdownMenuItem({ Text("Apagar frame") }, { prepare(i, local); Core.cmd("delFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                    DropdownMenuItem({ Text("Copiar") }, { prepare(i, local); Core.cmd("copyFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                    DropdownMenuItem({ Text("Duplicar") }, { prepare(i, local); Core.cmd("dupFrame"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                    HorizontalDivider()
+                                    DropdownMenuItem({ Text("Colar à esquerda") }, { prepare(i, local); Core.cmd("pasteFrameLeft"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                    DropdownMenuItem({ Text("Colar à direita") }, { prepare(i, local); Core.cmd("pasteFrameRight"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                    HorizontalDivider()
+                                    DropdownMenuItem({ Text("Novo frame à esquerda") }, { prepare(i, local); Core.cmd("addFrameLeft"); frameMenuAt = -1; frameMenuTrack = -1 })
+                                    DropdownMenuItem({ Text("Novo frame à direita") }, { prepare(i, local); Core.cmd("addFrameRight"); frameMenuAt = -1; frameMenuTrack = -1 })
                                 }
                             }
                         }

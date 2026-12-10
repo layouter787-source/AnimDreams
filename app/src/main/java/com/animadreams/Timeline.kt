@@ -51,6 +51,9 @@ fun Timeline(
     var audioDst by remember { mutableStateOf<AudioDragS?>(null) }
     var lasso by remember { mutableStateOf<List<Offset>>(emptyList()) }
     val tm = rememberTextMeasurer()
+    fun seekTimelineFrame(frame: Int) {
+        Core.cmd("seek", if (ui.space == 1) frame - (ui.drawing?.start ?: 0) else frame)
+    }
     val rows = remember(ui) {
         var y = 0f
         ui.tracks.mapIndexed { i, t ->
@@ -109,7 +112,7 @@ fun Timeline(
                 val ah = if (inRuler || lassoOn) null else audioHit(start)
                 var moved = false
                 var acc = Offset.Zero
-                if (inRuler) Core.cmd("seek", frameAt(start.x))
+                if (inRuler) seekTimelineFrame(frameAt(start.x))
                 if (lassoOn && !inRuler) lasso = listOf(start)
                 drag(down.id) { ch ->
                     val dp = ch.positionChange()
@@ -117,7 +120,7 @@ fun Timeline(
                     ch.consume()
                     if (acc.getDistance() > 8f * d) moved = true
                     when {
-                        inRuler -> { onAudioSelect(null); Core.cmd("seek", frameAt(ch.position.x)) }
+                        inRuler -> { onAudioSelect(null); seekTimelineFrame(frameAt(ch.position.x)) }
                         lassoOn -> lasso = lasso + ch.position
                         ah != null && moved -> audioDst = AudioDragS(ah.id, (acc.x / ppf).roundToInt())
                         h != null && moved -> dst = DragS(h.c.id, h.mode, (acc.x / ppf).roundToInt(), rowAt(ch.position.y)?.index ?: h.row.index)
@@ -145,10 +148,10 @@ fun Timeline(
                     }
                 } else if (!moved && !inRuler && !lassoOn) {
                     when {
-                        kh != null -> { onKey(kh); Core.cmd("seek", (selC?.start ?: 0) + kh.second) }
-                        ah != null -> { onAudioSelect(ah.id); Core.cmd("seek", ah.start) }
+                        kh != null -> { onKey(kh); seekTimelineFrame((selC?.start ?: 0) + kh.second) }
+                        ah != null -> { onAudioSelect(ah.id); seekTimelineFrame(ah.start) }
                         h != null -> { onAudioSelect(null); Core.cmd("selectContent", h.c.id); onKey(null) }
-                        else -> { onAudioSelect(null); Core.cmd("selectContent", 0); Core.cmd("seek", frameAt(start.x)); onKey(null) }
+                        else -> { onAudioSelect(null); Core.cmd("selectContent", 0); seekTimelineFrame(frameAt(start.x)); onKey(null) }
                     }
                 }
                 dst = null
