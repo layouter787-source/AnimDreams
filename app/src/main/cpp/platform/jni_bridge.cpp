@@ -49,13 +49,7 @@ JNI(void, nativeShutdown)(JNIEnv*, jclass) {
 }
 
 JNI(void, nativeSurfaceCreated)(JNIEnv* env, jclass, jobject surface) {
-  LOGI("DIAG nativeSurfaceCreated: entered; renderer=%s", g_renderer ? "ready" : "null");
-  if (g_renderer) {
-    ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
-    LOGI("DIAG nativeSurfaceCreated: ANativeWindow_fromSurface=%s", window ? "ok" : "null");
-    g_renderer->setWindow(window);
-    LOGI("DIAG nativeSurfaceCreated: window queued");
-  }
+  if (g_renderer) g_renderer->setWindow(ANativeWindow_fromSurface(env, surface));
 }
 JNI(void, nativeSurfaceChanged)(JNIEnv*, jclass, jint w, jint h) {
   if (g_engine) g_engine->setSurface(w, h);
@@ -83,28 +77,14 @@ JNI(jboolean, nativeCommand)(JNIEnv* env, jclass, jbyteArray name, jbyteArray st
   return ok ? JNI_TRUE : JNI_FALSE;
 }
 
-JNI(jbyteArray, nativeState)(JNIEnv* env, jclass) {
-  LOGI("DIAG nativeState: entered");
-  const std::string state = g_engine ? g_engine->stateJson() : "{}";
-  LOGI("DIAG nativeState: state length=%zu", state.size());
-  return toJ(env, state);
-}
+JNI(jbyteArray, nativeState)(JNIEnv* env, jclass) { return toJ(env, g_engine ? g_engine->stateJson() : "{}"); }
 JNI(jbyteArray, nativeMovies)(JNIEnv* env, jclass) { return toJ(env, g_engine ? g_engine->listMoviesJson() : "[]"); }
 
 JNI(jbyteArray, nativeCreateMovie)(JNIEnv* env, jclass, jbyteArray name, jint w, jint h, jint fps, jboolean flip) {
-  LOGI("DIAG nativeCreateMovie: entered; engine=%s", g_engine ? "ready" : "null");
   if (!g_engine) return toJ(env, "");
-  try {
-    const std::string p = g_engine->createMovie(fromJ(env, name), w, h, fps, flip == JNI_TRUE);
-    LOGI("DIAG nativeCreateMovie: engine returned path length=%zu", p.size());
-    wake();
-    return toJ(env, p);
-  } catch (const std::exception& e) {
-    LOGE("DIAG nativeCreateMovie: C++ exception: %s", e.what());
-  } catch (...) {
-    LOGE("DIAG nativeCreateMovie: unknown C++ exception");
-  }
-  return toJ(env, "");
+  const std::string p = g_engine->createMovie(fromJ(env, name), w, h, fps, flip == JNI_TRUE);
+  wake();
+  return toJ(env, p);
 }
 JNI(jboolean, nativeOpenMovie)(JNIEnv* env, jclass, jbyteArray path) {
   const bool ok = g_engine && g_engine->openMovie(fromJ(env, path));

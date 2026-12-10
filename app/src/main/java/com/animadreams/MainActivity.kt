@@ -1,7 +1,6 @@
 package com.animadreams
 
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -34,8 +33,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App() {
     var screen by remember { mutableIntStateOf(0) }
-    if (screen == 0) Theater(
-        onOpen = { path -> if (nativeOpenMovie(path.toByteArray())) screen = 1 },
-        onCreated = { path -> Log.i("AMATCH_DIAG", "NAV: editor requested; pathLength=${path.length}"); screen = 1 },
-    ) else Editor(onExit = { nativeCloseMovie(); screen = 0 })
+    if (screen == 0) Theater(onOpen = { path -> if (nativeOpenMovie(path.toByteArray())) screen = 1 })
+    else Editor(onExit = { nativeCloseMovie(); screen = 0 })
 }

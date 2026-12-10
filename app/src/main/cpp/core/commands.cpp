@@ -122,26 +122,6 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
         return id != 0;
       });
     };
-    // Cria um flipbook como item da timeline sem obrigar a mudar para o modo Desenhar.
-    t["addFlipbookTimeline"] = [](Engine& e, S, R a) {
-      Id tid = Id(A(a, 0));
-      if (!tid && !e.mv_->s.tracks.empty()) tid = e.mv_->s.tracks.front().id;
-      return e.edit([&] {
-        if (!tid) tid = addTrack(*e.mv_);
-        const int at = std::max(0, int(A(a, 1, e.playhead_.load())));
-        const Id id = addFlipbook(*e.mv_, tid, at, int(A(a, 2)));
-        if (!id) return false;
-        e.selContent_ = id;
-        e.drawContent_ = id;
-        e.drawFt_ = 0;
-        e.drawLocal_ = 0;
-        e.stopPlayback();
-        e.space_ = Space::Stage;
-        e.setPlayhead(at);
-        e.resetView();
-        return true;
-      });
-    };
     t["addDrawing"] = [](Engine& e, S, R a) {
       Id tid = Id(A(a, 0));
       if (!tid && !e.mv_->s.tracks.empty()) tid = e.mv_->s.tracks.front().id;
@@ -403,27 +383,11 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
       return true;
     };
     t["drawFt"] = [](Engine& e, S, R a) { e.drawFt_ = std::max(0, int(A(a, 0))); e.bump(); return true; };
-    // Define o alvo dos comandos de frame sem entrar no espaço de desenho.
-    t["frameTarget"] = [](Engine& e, S, R a) {
-      Content* c = findContent(*e.mv_, Id(A(a, 0)));
-      if (!c || c->type != ContentType::Flipbook || c->ftracks.empty()) return false;
-      e.drawContent_ = c->id;
-      e.selContent_ = c->id;
-      e.drawFt_ = std::clamp(int(A(a, 1)), 0, int(c->ftracks.size()) - 1);
-      e.drawLocal_ = std::clamp(int(A(a, 2)), 0, std::max(0, c->dur - 1));
-      e.bump();
-      return true;
-    };
     auto flip = [](const std::function<bool(Engine&, Content&)>& f) {
       return [f](Engine& e, S, R) {
         Content* c = e.drawing();
         if (!c || c->type != ContentType::Flipbook) return false;
-        const int contentStart = c->start;
-        return e.edit([&] {
-          if (!f(e, *c)) return false;
-          if (e.space_ == Space::Stage) e.setPlayhead(contentStart + e.drawLocal_);
-          return true;
-        });
+        return e.edit([&] { return f(e, *c); });
       };
     };
     t["addFrame"] = flip([](Engine& e, Content& c) { e.drawLocal_ = addFrame(*e.mv_, c, e.drawFt_, e.drawLocal_); return true; });
@@ -461,7 +425,6 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
         const int inserted = insertFrameAt(*e.mv_, *c, e.drawFt_, at, art);
         if (inserted < 0) return false;
         e.drawLocal_ = inserted;
-        if (e.space_ == Space::Stage) e.setPlayhead(c->start + e.drawLocal_);
         return true;
       });
     };
