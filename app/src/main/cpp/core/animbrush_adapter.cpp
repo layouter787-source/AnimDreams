@@ -211,8 +211,10 @@ void AnimBrushSurface::cancel() {
 
 AnimBrushStroke::AnimBrushStroke(Bitmap& bitmap, const std::string& brushId,
                                  const ab::StrokeParams& params,
-                                 const std::map<std::string, float>& parameterValues)
-    : surface_(bitmap), brush_(ab::BrushLibrary::instance().create(brushId)) {
+                                 const std::map<std::string, float>& parameterValues,
+                                 float smoothing)
+    : surface_(bitmap), brush_(ab::BrushLibrary::instance().create(brushId)),
+      smoothing_(std::clamp(smoothing, 0.0f, 1.0f)) {
   if (!brush_) return;
   for (const auto& [key, value] : parameterValues) brush_->setParam(key, value);
   (void)params;
@@ -225,12 +227,27 @@ AnimBrushStroke::~AnimBrushStroke() {
 
 void AnimBrushStroke::begin(const ab::InputSample& sample) {
   if (!brush_ || active_) return;
+  smoothed_ = {sample.x, sample.y};
+  hasSample_ = true;
   brush_->begin(surface_, params_, sample);
   active_ = true;
 }
 
 void AnimBrushStroke::move(const ab::InputSample& sample) {
-  if (brush_ && active_) brush_->move(surface_, sample);
+  if (!brush_ || !active_) return;
+  ab::InputSample filtered = sample;
+  const ab::Vec2 raw{sample.x, sample.y};
+  if (hasSample_ && smoothing_ > 0.001f) {
+    const ab::Vec2 delta = raw - smoothed_;
+    const float distance = delta.len();
+    const float slowAlpha = ab::lerpf(0.92f, 0.12f, smoothing_);
+    const float speed = ab::clampf(distance / std::max(2.0f, params_.size * 0.9f));
+    const float alpha = std::clamp(ab::lerpf(slowAlpha, 0.94f, speed * 0.82f), 0.06f, 0.98f);
+    smoothed_ += delta * alpha;
+    filtered.x = smoothed_.x; filtered.y = smoothed_.y;
+  } else smoothed_ = raw;
+  hasSample_ = true;
+  brush_->move(surface_, filtered);
 }
 
 void AnimBrushStroke::hold(float dt) {

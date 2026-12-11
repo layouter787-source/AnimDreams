@@ -3,6 +3,7 @@
 // os gestos de toque, a reprodução, o modo Perform e a exportação. A UI (Kotlin) apenas
 // envia comandos e lê o estado em JSON.
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>

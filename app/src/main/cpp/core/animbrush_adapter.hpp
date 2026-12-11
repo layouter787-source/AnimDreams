@@ -45,7 +45,8 @@ class AnimBrushStroke {
  public:
   AnimBrushStroke(Bitmap& bitmap, const std::string& brushId,
                   const ab::StrokeParams& params,
-                  const std::map<std::string, float>& parameterValues);
+                  const std::map<std::string, float>& parameterValues,
+                  float smoothing = 0.0f);
   ~AnimBrushStroke();
   bool valid() const { return brush_ != nullptr; }
   void begin(const ab::InputSample& sample);
@@ -59,6 +60,9 @@ class AnimBrushStroke {
   std::unique_ptr<ab::Brush> brush_;
   ab::StrokeParams params_;
   bool active_{false};
+  float smoothing_{0.0f};
+  ab::Vec2 smoothed_{};
+  bool hasSample_{false};
 };
 
 bool initializeAnimBrush(const std::string& stampPackPath);

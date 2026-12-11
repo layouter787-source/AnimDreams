@@ -59,10 +59,15 @@ JNI(void, nativeSurfaceDestroyed)(JNIEnv*, jclass) {
   if (g_renderer) g_renderer->setWindow(nullptr);
 }
 
-JNI(void, nativeTouch)(JNIEnv*, jclass, jint action, jint pointer, jfloat x, jfloat y, jfloat pressure, jint toolType) {
+JNI(void, nativeTouch)(JNIEnv*, jclass, jint action, jint pointer, jfloat x, jfloat y,
+                       jfloat pressure, jint toolType, jfloat tiltX, jfloat tiltY,
+                       jfloat rotation, jlong timeMs) {
   if (!g_engine) return;
-  g_engine->touch({action, pointer, x, y, pressure, toolType});
-  wake();
+  pd::TouchEvent event;
+  event.action=action; event.pointer=pointer; event.x=x; event.y=y;
+  event.pressure=pressure; event.toolType=toolType;
+  event.tiltX=tiltX; event.tiltY=tiltY; event.rotation=rotation; event.timeMs=timeMs;
+  g_engine->touch(event); wake();
 }
 
 JNI(jboolean, nativeCommand)(JNIEnv* env, jclass, jbyteArray name, jbyteArray str, jdoubleArray args) {
@@ -132,6 +137,23 @@ JNI(jboolean, nativeExportMp4)(JNIEnv* env, jclass, jbyteArray path, jint kbps) 
   return g_engine && pd::exportMp4(*g_engine, fromJ(env, path), kbps) ? JNI_TRUE : JNI_FALSE;
 }
 JNI(jboolean, nativeSave)(JNIEnv*, jclass) { return g_engine && g_engine->saveMovie() ? JNI_TRUE : JNI_FALSE; }
+
+JNI(jbyteArray, nativeBrushCatalog)(JNIEnv* env, jclass) {
+  return toJ(env, pd::animBrushCatalogJson());
+}
+
+JNI(jintArray, nativeBrushPreviewById)(JNIEnv* env, jclass, jbyteArray brushId) {
+  const std::string id = fromJ(env, brushId);
+  constexpr int width=240, height=56;
+  const auto pixels=pd::renderAnimBrushPreview(id,width,height);
+  if (pixels.empty()) return nullptr;
+  jintArray out=env->NewIntArray(jsize(pixels.size()+1));
+  if (!out) return nullptr;
+  const jint w=width;
+  env->SetIntArrayRegion(out,0,1,&w);
+  env->SetIntArrayRegion(out,1,jsize(pixels.size()),reinterpret_cast<const jint*>(pixels.data()));
+  return out;
+}
 
 JNI(jintArray, nativeBrushPreview)(JNIEnv* env, jclass, jint preset) {
   constexpr int width = 240;

@@ -10,7 +10,10 @@ external fun nativeShutdown()
 external fun nativeSurfaceCreated(surface: Surface)
 external fun nativeSurfaceChanged(w: Int, h: Int)
 external fun nativeSurfaceDestroyed()
-external fun nativeTouch(action: Int, pointer: Int, x: Float, y: Float, pressure: Float, toolType: Int)
+external fun nativeTouch(
+    action: Int, pointer: Int, x: Float, y: Float, pressure: Float, toolType: Int,
+    tiltX: Float, tiltY: Float, rotation: Float, timeMs: Long
+)
 external fun nativeCommand(name: ByteArray, str: ByteArray, args: DoubleArray): Boolean
 external fun nativeState(): ByteArray
 external fun nativeMovies(): ByteArray
@@ -25,6 +28,8 @@ external fun nativeExportPng(dir: ByteArray): Boolean
 external fun nativeExportMp4(path: ByteArray, kbps: Int): Boolean
 external fun nativeSave(): Boolean
 external fun nativeBrushPreview(preset: Int): IntArray?
+external fun nativeBrushCatalog(): ByteArray
+external fun nativeBrushPreviewById(brushId: ByteArray): IntArray?
 
 object Core {
     fun cmd(name: String, vararg a: Number): Boolean =

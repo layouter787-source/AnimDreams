@@ -495,6 +495,27 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
       return c && e.edit([&] { const int i = int(A(a, 0)); if (i < 0 || i >= int(c->ftracks.size())) return false; c->ftracks[i].name = s; return true; });
     };
 
+    // ---------- biblioteca AnimBrush ----------
+    t["animBrushSelect"] = [](Engine& e, S id, R) {
+      if (!e.animBrushReady_) return false;
+      const auto* entry = ab::BrushLibrary::instance().find(id);
+      if (!entry) return false;
+      e.animBrushId_ = id; e.animBrushParams_.clear();
+      e.brush_.kind = entry->info.isEraser ? BrushKind::Erase : BrushKind::Paint;
+      e.brush_.size = std::clamp(entry->info.defaultSize * 2.0f, 2.0f, 400.0f);
+      e.brush_.opacity = 1.0f;
+      e.brush_.color = {entry->info.suggestedColor.r, entry->info.suggestedColor.g, entry->info.suggestedColor.b, entry->info.suggestedColor.a};
+      e.bump(); return true;
+    };
+    t["animBrushParam"] = [](Engine& e, S key, R a) {
+      if (!e.animBrushReady_ || key.empty()) return false;
+      auto brush = ab::BrushLibrary::instance().create(e.animBrushId_);
+      if (!brush) return false;
+      const float value = float(A(a, 0));
+      if (!brush->setParam(key, value)) return false;
+      e.animBrushParams_[key] = value; e.bump(); return true;
+    };
+
     // ---------- pincel ----------
     t["tool"] = [](Engine& e, S, R a) { e.brush_.kind = BrushKind(std::clamp(int(A(a, 0)), 0, 2)); e.bump(); return true; };
     t["brushSize"] = [](Engine& e, S, R a) { e.brush_.size = std::clamp(float(A(a, 0)), 1.0f, 400.0f); e.bump(); return true; };
@@ -631,7 +652,7 @@ std::string Engine::stateJson() {
   j.key("draw").beginObject().field("content", drawContent_).field("ft", drawFt_).field("local", drawLocal_)
       .field("tool", int(brush_.kind)).field("size", brush_.size).field("opacity", brush_.opacity).field("hardness", brush_.hardness)
       .field("smoothing", brush_.smoothing).field("stabilizer", int(brush_.stabilizer))
-      .field("preset", int(brush_.preset))
+      .field("preset", int(brush_.preset)).field("brushId", animBrushId_).field("brushReady", animBrushReady_)
       .field("color", (unsigned)(0xFF000000u | (unsigned(brush_.color.r * 255.0f + 0.5f) << 16) | (unsigned(brush_.color.g * 255.0f + 0.5f) << 8) | unsigned(brush_.color.b * 255.0f + 0.5f)))
       .field("onionOn", onionOn_).field("onionBefore", onionBefore_).field("onionAfter", onionAfter_).endObject();
   j.endObject();

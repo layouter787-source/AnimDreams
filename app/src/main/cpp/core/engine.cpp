@@ -12,6 +12,7 @@
 #include "json_writer.hpp"
 #include "png.hpp"
 #include "project_io.hpp"
+#include "animbrush/library.hpp"
 
 namespace fs = std::filesystem;
 
@@ -32,6 +33,17 @@ float angleOf(Vec2 v) { return std::atan2(v.y, v.x); }
 Engine::Engine(std::string dataDir) : dir_(std::move(dataDir)) {
   std::error_code ec;
   fs::create_directories(fs::path(dir_) / "movies", ec);
+  const fs::path stampPack = fs::path(dir_) / "animbrush" / "stamps.abpack";
+  animBrushReady_ = initializeAnimBrush(stampPack.string());
+  if (animBrushReady_) {
+    for (const auto& entry : ab::BrushLibrary::instance().entries()) {
+      if (entry.info.isEraser) {
+        if (animBrushEraserId_.empty()) animBrushEraserId_ = entry.info.id;
+      } else if (animBrushDefaultId_.empty()) animBrushDefaultId_ = entry.info.id;
+    }
+    if (ab::BrushLibrary::instance().find("lapis.hb")) animBrushDefaultId_ = "lapis.hb";
+    animBrushId_ = animBrushDefaultId_;
+  }
 }
 
 // ===================== Theater =====================
@@ -243,6 +255,7 @@ std::uint32_t Engine::artVersion(Id art) const {
 // ===================== tick / reprodução =====================
 bool Engine::tick(double dt) {
   std::scoped_lock lk(mu_);
+  if (animStroke_ && !ptr_.empty()) { animStroke_->hold(float(std::clamp(dt, 0.0, 0.1))); dirty_ = true; }
   if (mv_ && playing_) {
     acc_ += dt;
     const int adv = int(acc_ * mv_->fps);
@@ -275,7 +288,7 @@ void Engine::touch(const TouchEvent& e) {
     const bool stylus = e.toolType == 2 || e.toolType == 4;
     if (!stylus && stylusDown_) return;  // rejeição de palma
     if (stylus) stylusDown_ = true;
-    ptr_[e.pointer] = {pos, pos, e.pressure};
+    ptr_[e.pointer] = {pos, pos, e.pressure, e.tiltX, e.tiltY, e.rotation, e.timeMs};
     if (ptr_.size() == 1) {
       panning_ = false;
       if (space_ == Space::Draw) {
@@ -287,7 +300,7 @@ void Engine::touch(const TouchEvent& e) {
         beginDrag(toStage(pos), pos);
       }
     } else if (ptr_.size() == 2) {
-      if (stroke_) endStroke(true);
+      if (stroke_ || animStroke_) endStroke(true);
       if (handle_ != Handle::None) { handle_ = Handle::None; if (dragChanged_) endDrag(); }
       if (!(perfDown_)) startViewGesture();
     }
@@ -297,9 +310,12 @@ void Engine::touch(const TouchEvent& e) {
   auto it = ptr_.find(e.pointer);
   if (it == ptr_.end()) return;
   if (e.action == 1) {  // move
+    const std::int64_t previousTime = it->second.timeMs;
     it->second.prev = it->second.p;
     it->second.p = pos;
     it->second.pressure = e.pressure;
+    it->second.tiltX = e.tiltX; it->second.tiltY = e.tiltY;
+    it->second.rotation = e.rotation; it->second.timeMs = e.timeMs;
     if (ptr_.size() >= 2 && perfDown_) {
       auto a = ptr_.begin(), b = std::next(a);
       const Vec2 pa = toStage(a->second.prev), pb = toStage(b->second.prev);
@@ -317,9 +333,16 @@ void Engine::touch(const TouchEvent& e) {
       updateViewGesture();
     } else if (ptr_.size() == 1) {
       if (space_ == Space::Draw) {
-        if (stroke_) {
-          const Vec2 s = toStage(pos);
-          stroke_->add(s, e.pressure);
+        if (stroke_ || animStroke_) {
+          const Vec2 stage = toStage(pos);
+          if (animStroke_) {
+            ab::InputSample sample;
+            sample.x = stage.x; sample.y = stage.y; sample.pressure = std::clamp(e.pressure, 0.0f, 1.0f);
+            sample.tiltX = e.tiltX; sample.tiltY = e.tiltY; sample.rotation = e.rotation;
+            const auto elapsed = (e.timeMs > previousTime && previousTime > 0) ? e.timeMs - previousTime : 16;
+            sample.dt = std::clamp(float(elapsed) / 1000.0f, 1.0f / 240.0f, 0.1f);
+            animStroke_->move(sample);
+          } else stroke_->add(stage, e.pressure);
         }
       } else if (perfDown_) {
         const Vec2 d = toStage(pos) - toStage(it->second.prev);
@@ -506,27 +529,53 @@ void Engine::beginStroke(const Ptr& p, int toolType) {
   }
   Bitmap* bm = mv_->art(art);
   if (!bm) return;
+  strokeArt_ = art;
+  const bool erasing = toolType == 4 || brush_.kind == BrushKind::Erase;
+  const bool smudging = brush_.kind == BrushKind::Smudge;
+  std::string id = animBrushId_;
+  const ab::BrushEntry* entry = animBrushReady_ ? ab::BrushLibrary::instance().find(id) : nullptr;
+  if (erasing && (!entry || !entry->info.isEraser)) { id = animBrushEraserId_; entry = id.empty() ? nullptr : ab::BrushLibrary::instance().find(id); }
+  else if (!erasing && entry && entry->info.isEraser) { id = animBrushDefaultId_; entry = ab::BrushLibrary::instance().find(id); }
+  if (animBrushReady_ && !smudging && entry) {
+    ab::StrokeParams params;
+    params.color = {brush_.color.r, brush_.color.g, brush_.color.b, brush_.color.a};
+    params.color2 = entry->info.suggestedColor2;
+    params.size = std::clamp(brush_.size * 0.5f, entry->info.minSize, entry->info.maxSize);
+    params.opacity = brush_.opacity;
+    params.seed = std::uint32_t(drawLocal_.load() + 1) * 2654435761u;
+    params.frame = drawLocal_.load();
+    params.time = float(drawLocal_.load()) / float(std::max(1, mv_->fps));
+    animStroke_ = std::make_unique<AnimBrushStroke>(*bm, id, params, animBrushParams_);
+    if (animStroke_->valid()) {
+      const Vec2 stage = toStage(p.p);
+      ab::InputSample sample;
+      sample.x=stage.x; sample.y=stage.y; sample.pressure=std::clamp(p.pressure,0.0f,1.0f);
+      sample.tiltX=p.tiltX; sample.tiltY=p.tiltY; sample.rotation=p.rotation; sample.dt=1.0f/60.0f;
+      animStroke_->begin(sample); return;
+    }
+    animStroke_.reset();
+  }
   BrushParams bp = brush_;
   if (toolType == 4) bp.kind = BrushKind::Erase;
-  strokeArt_ = art;
   stroke_ = std::make_unique<Stroke>(*bm, bp);
   stroke_->add(toStage(p.p), p.pressure);
 }
 
 void Engine::endStroke(bool cancel) {
-  if (!stroke_) return;
+  if (!stroke_ && !animStroke_) return;
+  std::vector<TileDelta> deltas;
   if (cancel) {
-    stroke_->cancel();
+    if (animStroke_) animStroke_->cancel(); else stroke_->cancel();
     if (strokeCreatedFrame_) mv_->s = strokeBefore_;
   } else {
-    stroke_->finish();
-    auto deltas = stroke_->takeDeltas();
+    if (animStroke_) deltas = animStroke_->finish();
+    else { stroke_->finish(); deltas = stroke_->takeDeltas(); }
     auto group = std::make_unique<GroupCmd>();
     if (strokeCreatedFrame_) group->cmds.push_back(std::make_unique<StructCmd>(strokeBefore_, mv_->s));
     if (!deltas.empty()) group->cmds.push_back(std::make_unique<TileCmd>(strokeArt_, std::move(deltas)));
     if (!group->cmds.empty()) hist_.push(std::move(group));
   }
-  stroke_.reset();
+  stroke_.reset(); animStroke_.reset();
   bump(strokeCreatedFrame_ || !cancel);
 }
 
