@@ -61,12 +61,12 @@ JNI(void, nativeSurfaceDestroyed)(JNIEnv*, jclass) {
 
 JNI(void, nativeTouch)(JNIEnv*, jclass, jint action, jint pointer, jfloat x, jfloat y,
                        jfloat pressure, jint toolType, jfloat tiltX, jfloat tiltY,
-                       jfloat rotation, jlong timeMs) {
+                       jfloat rotation, jfloat tangentialPressure, jlong timeMs) {
   if (!g_engine) return;
   pd::TouchEvent event;
   event.action=action; event.pointer=pointer; event.x=x; event.y=y;
   event.pressure=pressure; event.toolType=toolType;
-  event.tiltX=tiltX; event.tiltY=tiltY; event.rotation=rotation; event.timeMs=timeMs;
+  event.tiltX=tiltX; event.tiltY=tiltY; event.rotation=rotation; event.tangentialPressure=tangentialPressure; event.timeMs=timeMs;
   g_engine->touch(event); wake();
 }
 

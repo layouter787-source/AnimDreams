@@ -10,7 +10,7 @@ namespace pd {
 
 enum class BrushDynamicSensor : std::uint8_t {
   Pressure, PressureIn, Speed, XTilt, YTilt, TiltDirection, TiltElevation,
-  DrawingAngle, Rotation, Distance, Time, Fade, Random, Count
+  DrawingAngle, Rotation, Distance, Time, Fade, Random, RandomPerStroke, TangentialPressure, Count
 };
 enum class BrushDynamicTarget : std::uint8_t { Size, Opacity, Angle, Spacing, Scatter, Count };
 enum class BrushDynamicCombine : std::uint8_t { Multiply, Add, Maximum, Minimum, Difference };

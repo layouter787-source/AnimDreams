@@ -12,7 +12,7 @@ external fun nativeSurfaceChanged(w: Int, h: Int)
 external fun nativeSurfaceDestroyed()
 external fun nativeTouch(
     action: Int, pointer: Int, x: Float, y: Float, pressure: Float, toolType: Int,
-    tiltX: Float, tiltY: Float, rotation: Float, timeMs: Long
+    tiltX: Float, tiltY: Float, rotation: Float, tangentialPressure: Float, timeMs: Long
 )
 external fun nativeCommand(name: ByteArray, str: ByteArray, args: DoubleArray): Boolean
 external fun nativeState(): ByteArray

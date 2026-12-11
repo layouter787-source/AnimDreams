@@ -21,7 +21,7 @@ private val dynamicTargets = listOf("Tamanho", "Opacidade", "Ângulo", "Espaçam
 private val dynamicSensors = listOf(
     "Pressão", "Pressão máxima", "Velocidade", "Inclinação X", "Inclinação Y",
     "Direção da inclinação", "Elevação da inclinação", "Ângulo do traço", "Rotação",
-    "Distância", "Tempo", "Fade", "Aleatório"
+    "Distância", "Tempo", "Fade", "Aleatório por dab", "Aleatório por traço", "Pressão tangencial"
 )
 private val dynamicCombinations = listOf("Multiplicar", "Somar", "Máximo", "Mínimo", "Diferença")
 
