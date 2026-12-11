@@ -69,6 +69,19 @@ jobs:
           test -s "$RUNNER_TEMP/AnimBrush/assets/stamps.abpack"
           mkdir -p "$GITHUB_WORKSPACE/app/src/main/cpp/animbrush"
           rsync -a --delete "$RUNNER_TEMP/AnimBrush/" "$GITHUB_WORKSPACE/app/src/main/cpp/animbrush/"
+          # Keep the Android-specific input extension after refreshing the vendor source from AnimBrush.zip.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("app/src/main/cpp/animbrush/include/animbrush/brush.hpp")
+          source = path.read_text()
+          needle = "  float pressure = 1.f;   // 0..1  (mouse / finger: use 1 or a fixed value)\\n"
+          extension = "  float tangentialPressure = 0.f; // -1..1, optional barrel-pressure input\\n"
+          if extension not in source:
+              if needle not in source:
+                  raise SystemExit("AnimBrush InputSample pressure field changed; update the compatibility patch.")
+              source = source.replace(needle, needle + extension, 1)
+              path.write_text(source)
+          PY
           mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets/animbrush"
           cp "$RUNNER_TEMP/AnimBrush/assets/stamps.abpack" "$GITHUB_WORKSPACE/app/src/main/assets/animbrush/stamps.abpack"
           cp "$RUNNER_TEMP/AnimBrush/assets/stamps_report.json" "$GITHUB_WORKSPACE/app/src/main/assets/animbrush/stamps_report.json"
