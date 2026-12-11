@@ -346,7 +346,11 @@ void Engine::touch(const TouchEvent& e) {
             const auto elapsed = (e.timeMs > previousTime && previousTime > 0) ? e.timeMs - previousTime : 16;
             sample.dt = std::clamp(float(elapsed) / 1000.0f, 1.0f / 240.0f, 0.1f);
             animStroke_->move(sample);
-          } else stroke_->add(stage, e.pressure);
+          } else {
+            const auto elapsed = (e.timeMs > previousTime && previousTime > 0) ? e.timeMs - previousTime : 16;
+            const float dt = std::clamp(float(elapsed) / 1000.0f, 1.0f / 240.0f, 0.1f);
+            stroke_->add(stage, e.pressure, dt);
+          }
         }
       } else if (perfDown_) {
         const Vec2 d = toStage(pos) - toStage(it->second.prev);
@@ -377,7 +381,9 @@ void Engine::touch(const TouchEvent& e) {
       sample.dt = std::clamp(float(elapsed) / 1000.0f, 1.0f / 240.0f, 0.1f);
       animStroke_->move(sample);
     } else if (stroke_) {
-      stroke_->add(stage, std::clamp(e.pressure, 0.0f, 1.0f));
+      const auto elapsed = (e.timeMs > previousTime && previousTime > 0) ? e.timeMs - previousTime : 16;
+      const float dt = std::clamp(float(elapsed) / 1000.0f, 1.0f / 240.0f, 0.1f);
+      stroke_->add(stage, std::clamp(e.pressure, 0.0f, 1.0f), dt);
     }
   }
   ptr_.erase(it);
