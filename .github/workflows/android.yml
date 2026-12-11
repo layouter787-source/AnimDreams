@@ -74,8 +74,8 @@ jobs:
           from pathlib import Path
           path = Path("app/src/main/cpp/animbrush/include/animbrush/brush.hpp")
           source = path.read_text()
-          needle = "  float pressure = 1.f;   // 0..1  (mouse / finger: use 1 or a fixed value)\\n"
-          extension = "  float tangentialPressure = 0.f; // -1..1, optional barrel-pressure input\\n"
+          needle = "  float pressure = 1.f;   // 0..1  (mouse / finger: use 1 or a fixed value)\n"
+          extension = "  float tangentialPressure = 0.f; // -1..1, optional barrel-pressure input\n"
           if extension not in source:
               if needle not in source:
                   raise SystemExit("AnimBrush InputSample pressure field changed; update the compatibility patch.")
