@@ -327,6 +327,7 @@ private fun BoxScope.DrawOverlay(ui: Ui, canvasOrigin: Offset) {
     val context = LocalContext.current
     var colors by remember { mutableStateOf(false) }
     var brushLibrary by remember { mutableStateOf(false) }
+    var smoothingPanel by remember { mutableStateOf(false) }
     var colorChipOrigin by remember { mutableStateOf(Offset.Zero) }
     var dropPosition by remember { mutableStateOf<Offset?>(null) }
     val d = ui.draw
@@ -339,6 +340,16 @@ private fun BoxScope.DrawOverlay(ui: Ui, canvasOrigin: Offset) {
             IcBtn(Ic.Back, { Core.cmd("exitDraw") }, box = 38.dp)
         }
         Spacer(Modifier.weight(1f))
+        FilterChip(
+            selected = smoothingPanel,
+            onClick = { smoothingPanel = !smoothingPanel; colors = false },
+            label = { Text("Smoothing ${(d.smoothing * 100).toInt()}%", maxLines = 1) },
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = Accent.copy(alpha = 0.16f),
+                selectedLabelColor = Accent,
+                labelColor = Ink
+            )
+        )
         Pill {
             IcBtn(
                 Ic.Brush,
@@ -406,7 +417,36 @@ private fun BoxScope.DrawOverlay(ui: Ui, canvasOrigin: Offset) {
     }
 
     if (colors) ColorSheet(ui, Modifier.align(Alignment.TopEnd).padding(top = 58.dp, end = 8.dp))
+    if (smoothingPanel) SmoothingSheet(
+        d.smoothing,
+        Modifier.align(Alignment.TopEnd).padding(top = 58.dp, end = 8.dp)
+    )
     if (brushLibrary) BrushLibraryDialog(d) { brushLibrary = false }
+}
+
+@Composable
+private fun SmoothingSheet(value: Float, modifier: Modifier = Modifier) {
+    val sc = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+    Surface(
+        modifier.width(260.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = Panel,
+        shadowElevation = 10.dp
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Smoothing (corda)", color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("${(value * 100).toInt()}%", color = Muted, fontSize = 12.sp)
+            }
+            Slider(
+                value = value.coerceIn(0f, 1f),
+                onValueChange = { Core.cmd("brushSmoothing", it) },
+                valueRange = 0f..1f,
+                colors = sc
+            )
+            Text("Controla o atraso e a estabilidade do traço.", color = Muted, fontSize = 11.sp)
+        }
+    }
 }
 
 @Composable
@@ -509,16 +549,10 @@ private fun FlipPanel(ui: Ui, tr: Transport) {
                     fontSize = 12.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                FilterChip(
-                    selected = ui.draw.onionOn,
-                    onClick = { Core.cmd("onion", if (ui.draw.onionOn) 0 else 1, 1, 1) },
-                    label = { Text("Onion Skin", maxLines = 1) },
-                    leadingIcon = { Ico(Ic.Onion, tint = if (ui.draw.onionOn) Accent else Muted, size = 16.dp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Accent.copy(alpha = 0.16f),
-                        selectedLabelColor = Accent,
-                        labelColor = Ink
-                    )
+                IcBtn(
+                    Ic.Onion,
+                    { Core.cmd("onion", if (ui.draw.onionOn) 0 else 1, 1, 1) },
+                    tint = if (ui.draw.onionOn) Accent else Ink,
                 )
                 Box {
                     IcBtn(Ic.Layers, { menu = true })
