@@ -132,6 +132,26 @@ static void testRopeStabilizer() {
   CHECK(pressure.pressure > 0.35f && pressure.pressure < 1.0f);
 }
 
+static void testBrushRopeEndpoint() {
+  Bitmap bm(256, 128);
+  BrushParams params;
+  params.size = 12.0f;
+  params.opacity = 1.0f;
+  params.hardness = 1.0f;
+  params.smoothing = 1.0f;
+  params.stabilizer = StabilizerMode::Smoothing;
+  Stroke stroke(bm, params);
+  stroke.add({20.0f, 64.0f}, 1.0f);
+  for (int i = 1; i <= 40; ++i) {
+    const float y = 64.0f + std::sin(float(i) * 1.73f) * 2.0f;
+    stroke.add({20.0f + float(i) * 4.0f, y}, 1.0f, 1.0f / 60.0f);
+  }
+  stroke.finish();
+  std::uint8_t pixel[4]{};
+  bm.getPixel(180, 64, pixel);
+  CHECK(pixel[3] > 0);  // final dab reaches the actual pointer-up point
+}
+
 static void testBrushPreview() {
   for (int preset = 0; preset < int(BrushPreset::SoftEraser); ++preset) {
     const auto pixels = renderBrushPreview(preset, 120, 32);
@@ -287,7 +307,7 @@ static void testEngine() {
 }
 
 int main() {
-  testBrushDynamics(); testMathEasing(); testKeyframes(); testBrush(); testRopeStabilizer(); testBrushPreview(); testEdit(); testPerform(); testIo(); testEngine();
+  testBrushDynamics(); testMathEasing(); testKeyframes(); testBrush(); testRopeStabilizer(); testBrushRopeEndpoint(); testBrushPreview(); testEdit(); testPerform(); testIo(); testEngine();
   std::printf("%d verificações, %d falhas\n", g_run, g_fail);
   return g_fail ? 1 : 0;
 }
