@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "brush.hpp"
+#include "animbrush_adapter.hpp"
 #include "compose.hpp"
 #include "cpu_render.hpp"
 #include "edit.hpp"
@@ -32,6 +33,8 @@ struct TouchEvent {
   int pointer{};
   float x{}, y{}, pressure{1};
   int toolType{1};  // 1 dedo, 2 caneta, 3 mouse, 4 borracha da caneta
+  float tiltX{0}, tiltY{0}, rotation{0};
+  std::int64_t timeMs{0};
 };
 
 struct RenderSnapshot {
@@ -75,7 +78,7 @@ class Engine {
   int drawLocalFrame() const { return drawLocal_.load(); }
   bool isPlaying() const { return playing_.load(); }
   bool consumeDirty() { return dirty_.exchange(false); }
-  bool animating() const { return playing_.load() || perfDown_.load(); }
+  bool animating() const { return playing_.load() || perfDown_.load() || strokeActive_.load(); }
 
   // ---- renderizador ----
   RenderSnapshot snapshot();
@@ -108,6 +111,7 @@ class Engine {
   std::atomic<int> playhead_{0};
   std::atomic<bool> playing_{false};
   std::atomic<bool> perfDown_{false};
+  std::atomic<bool> strokeActive_{false};
   std::atomic<int> exportProgress_{0};
   double acc_{0};
 
@@ -131,7 +135,7 @@ class Engine {
 
   // viewport e toque
   struct View { Vec2 pan{}; float zoom{1}, rot{0}; int sw{1}, sh{1}; } vp_;
-  struct Ptr { Vec2 p, prev; float pressure; };
+  struct Ptr { Vec2 p, prev; float pressure{1}; float tiltX{0}, tiltY{0}, rotation{0}; std::int64_t timeMs{0}; };
   std::map<int, Ptr> ptr_;
   bool viewGesture_{false};
   View gv0_{};
@@ -142,6 +146,10 @@ class Engine {
   bool panning_{false};
 
   std::unique_ptr<Stroke> stroke_;
+  std::unique_ptr<AnimBrushStroke> animStroke_;
+  std::string animBrushId_, animBrushDefaultId_, animBrushEraserId_;
+  std::map<std::string, float> animBrushParams_;
+  bool animBrushReady_{false};
   Id strokeArt_{0};
   bool strokeCreatedFrame_{false};
   Structure strokeBefore_;

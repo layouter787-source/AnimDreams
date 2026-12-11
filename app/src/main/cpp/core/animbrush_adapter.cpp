@@ -240,11 +240,20 @@ void AnimBrushStroke::move(const ab::InputSample& sample) {
   if (hasSample_ && smoothing_ > 0.001f) {
     const ab::Vec2 delta = raw - smoothed_;
     const float distance = delta.len();
-    const float slowAlpha = ab::lerpf(0.92f, 0.12f, smoothing_);
-    const float speed = ab::clampf(distance / std::max(2.0f, params_.size * 0.9f));
-    const float alpha = std::clamp(ab::lerpf(slowAlpha, 0.94f, speed * 0.82f), 0.06f, 0.98f);
+    const float dt = std::clamp(sample.dt, 1.0f / 240.0f, 0.1f);
+    const float speed = distance / dt;
+    // Krita-like adaptive stabilisation: slow strokes receive more filtering;
+    // fast strokes regain responsiveness instead of dragging far behind the cursor.
+    const float speed01 = ab::clampf(speed / 1500.0f);
+    const float slowAlpha = ab::lerpf(1.0f, 0.14f, smoothing_);
+    const float alpha = std::clamp(ab::lerpf(slowAlpha, 0.96f, speed01), 0.04f, 1.0f);
     smoothed_ += delta * alpha;
     filtered.x = smoothed_.x; filtered.y = smoothed_.y;
+    // Pressure is filtered lightly as well, preventing size flicker on slow strokes.
+    if (smoothing_ > 0.05f) {
+      const float pressureAlpha = std::clamp(ab::lerpf(0.22f, 0.78f, speed01), 0.08f, 1.0f);
+      filtered.pressure = ab::lerpf(sample.pressure, filtered.pressure, 1.0f - pressureAlpha);
+    }
   } else smoothed_ = raw;
   hasSample_ = true;
   brush_->move(surface_, filtered);

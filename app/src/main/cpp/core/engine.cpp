@@ -108,7 +108,7 @@ std::string Engine::createMovie(const std::string& name, int w, int h, int fps, 
   drawContent_ = initialFlipbook;
   drawFt_ = 0;
   drawLocal_ = 0;
-  playhead_ = 0; playing_ = false; stroke_.reset(); ptr_.clear();
+  playhead_ = 0; playing_ = false; stroke_.reset(); animStroke_.reset(); strokeActive_ = false; ptr_.clear();
   resetView();
   saveLocked(false);
   bump();
@@ -146,6 +146,8 @@ void Engine::closeMovie() {
   std::scoped_lock lk(mu_);
   if (!mv_) return;
   stroke_.reset();
+  animStroke_.reset();
+  strokeActive_ = false;
   saveLocked(true);
   mv_.reset();
   hist_.clear();
@@ -362,7 +364,7 @@ void Engine::touch(const TouchEvent& e) {
   const std::size_t before = ptr_.size();
   ptr_.erase(it);
   if (before == 1) {
-    if (stroke_) endStroke(e.action == 3);
+    if (stroke_ || animStroke_) endStroke(e.action == 3);
     if (perfDown_) endPerform();
     if (handle_ != Handle::None) endDrag();
     panning_ = false;
@@ -545,13 +547,14 @@ void Engine::beginStroke(const Ptr& p, int toolType) {
     params.seed = std::uint32_t(drawLocal_.load() + 1) * 2654435761u;
     params.frame = drawLocal_.load();
     params.time = float(drawLocal_.load()) / float(std::max(1, mv_->fps));
-    animStroke_ = std::make_unique<AnimBrushStroke>(*bm, id, params, animBrushParams_);
+    const float smoothing = brush_.stabilizer == StabilizerMode::Smoothing ? brush_.smoothing : 0.0f;
+    animStroke_ = std::make_unique<AnimBrushStroke>(*bm, id, params, animBrushParams_, smoothing);
     if (animStroke_->valid()) {
       const Vec2 stage = toStage(p.p);
       ab::InputSample sample;
       sample.x=stage.x; sample.y=stage.y; sample.pressure=std::clamp(p.pressure,0.0f,1.0f);
       sample.tiltX=p.tiltX; sample.tiltY=p.tiltY; sample.rotation=p.rotation; sample.dt=1.0f/60.0f;
-      animStroke_->begin(sample); return;
+      animStroke_->begin(sample); strokeActive_ = true; return;
     }
     animStroke_.reset();
   }
@@ -559,6 +562,7 @@ void Engine::beginStroke(const Ptr& p, int toolType) {
   if (toolType == 4) bp.kind = BrushKind::Erase;
   stroke_ = std::make_unique<Stroke>(*bm, bp);
   stroke_->add(toStage(p.p), p.pressure);
+  strokeActive_ = true;
 }
 
 void Engine::endStroke(bool cancel) {
@@ -576,6 +580,7 @@ void Engine::endStroke(bool cancel) {
     if (!group->cmds.empty()) hist_.push(std::move(group));
   }
   stroke_.reset(); animStroke_.reset();
+  strokeActive_ = false;
   bump(strokeCreatedFrame_ || !cancel);
 }
 
