@@ -55,9 +55,10 @@ void Stroke::finish() {
   segment(mid_, ctrl_, smooth_, pr_, pr_);
   const Vec2 tail = lastRaw_ - smooth_;
   if (tail.length() > 0.5f) {
-    const Vec2 end = smooth_ + tail * 0.35f;
-    const Vec2 control = smooth_ + tail * 0.18f;
-    segment(smooth_, control, end, pr_, pr_);
+    // Close the stroke at the actual pointer-up position. The control point
+    // keeps the catch-up tail curved instead of drawing a hard straight join.
+    const Vec2 control = smooth_ + tail * 0.55f;
+    segment(smooth_, control, lastRaw_, pr_, pr_);
   }
 }
 
