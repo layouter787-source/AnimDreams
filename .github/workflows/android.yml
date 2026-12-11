@@ -74,6 +74,17 @@ jobs:
             echo "Source files already match the repository."
           fi
 
+      - name: Inspect uploaded AnimBrush archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s AnimBrush.zip
+          unzip -t AnimBrush.zip | tail -n 2
+          echo "Archive entries:"
+          unzip -Z1 AnimBrush.zip | sed -n '1,240p'
+          echo "Archive top-level directories:"
+          unzip -Z1 AnimBrush.zip | awk -F/ 'NF>1 {print $1}' | sort -u
+
       - name: Run portable C++ core tests
         working-directory: ${{ env.PROJECT_DIR }}
         run: bash tests/run.sh
