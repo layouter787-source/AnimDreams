@@ -27,33 +27,23 @@ Stroke::Touched* Stroke::touch(int tx, int ty) {
   return &touched_.emplace(key(tx, ty), std::move(t)).first->second;
 }
 
-void Stroke::add(Vec2 pos, float pressure) {
+void Stroke::add(Vec2 pos, float pressure, float dt) {
   pressure = clamp01(pressure);
+  const float amount = p_.stabilizer == StabilizerMode::Smoothing ? p_.smoothing : 0.0f;
+  const RopeStabilizer::Result filtered = stabilizer_.update(pos, pressure, dt, amount, p_.size);
+
   if (!started_) {
     started_ = true;
-    smooth_ = ctrl_ = mid_ = lastRaw_ = pos;
-    pr_ = pressure;
-    stampAt(pos, pressure);
+    smooth_ = ctrl_ = mid_ = lastRaw_ = filtered.position;
+    pr_ = filtered.pressure;
+    stampAt(smooth_, pr_);
     return;
   }
 
   lastRaw_ = pos;
-  Vec2 target = pos;
-  if (p_.stabilizer == StabilizerMode::Smoothing && p_.smoothing > 0.001f) {
-    const Vec2 delta = pos - smooth_;
-    const float distance = delta.length();
-    // Movimentos lentos recebem mais filtragem para reduzir tremor.
-    // Movimentos rápidos recuperam resposta para preservar curvas intencionais.
-    const float amount = clamp01(p_.smoothing);
-    const float slowAlpha = std::lerp(0.92f, 0.12f, amount);
-    const float speed = clamp01(distance / std::max(2.0f, p_.size * 0.45f));
-    const float alpha = std::clamp(std::lerp(slowAlpha, 0.94f, speed * 0.82f), 0.06f, 0.98f);
-    target = smooth_ + delta * alpha;
-  }
-
   const float pr0 = pr_;
-  pr_ += (pressure - pr_) * 0.5f;
-  smooth_ = target;
+  pr_ = filtered.pressure;
+  smooth_ = filtered.position;
   const Vec2 newMid = (ctrl_ + smooth_) * 0.5f;
   segment(mid_, ctrl_, newMid, pr0, pr_);
   mid_ = newMid;
