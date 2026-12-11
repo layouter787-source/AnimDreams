@@ -8,11 +8,48 @@
 #include "engine.hpp"
 #include "png.hpp"
 #include "project_io.hpp"
+#include "brush_dynamics.hpp"
 
 using namespace pd;
 static int g_fail = 0, g_run = 0;
 #define CHECK(c) do { ++g_run; if (!(c)) { ++g_fail; std::printf("FALHOU %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
 static bool near(float a, float b, float e = 1e-3f) { return std::fabs(a - b) <= e; }
+
+static void testBrushDynamics() {
+  std::array<float, 5> identity{{0.0f, 0.25f, 0.5f, 0.75f, 1.0f}};
+  CHECK(near(evaluateBrushCurve(identity, 0.0f), 0.0f));
+  CHECK(near(evaluateBrushCurve(identity, 0.5f), 0.5f));
+  CHECK(near(evaluateBrushCurve(identity, 1.0f), 1.0f));
+
+  BrushDynamics dynamics;
+  auto& size = dynamics.targets[std::size_t(BrushDynamicTarget::Size)];
+  size.enabled = true;
+  size.sensors[0].enabled = true;
+  size.sensors[0].sensor = BrushDynamicSensor::Pressure;
+  size.sensors[0].curve = identity;
+  BrushDynamicInput input;
+  input.pressure = 0.0f;
+  BrushDabModifiers low = evaluateBrushDynamics(dynamics, input);
+  input.pressure = 1.0f;
+  BrushDabModifiers high = evaluateBrushDynamics(dynamics, input);
+  CHECK(low.size < high.size);
+  CHECK(near(high.size, 2.0f, 0.02f));
+
+  auto& opacity = dynamics.targets[std::size_t(BrushDynamicTarget::Opacity)];
+  opacity.enabled = true;
+  opacity.sensors[0].enabled = true;
+  opacity.sensors[0].sensor = BrushDynamicSensor::Speed;
+  opacity.sensors[0].curve = identity;
+  input.speed = 0.0f;
+  const auto slow = evaluateBrushDynamics(dynamics, input);
+  input.speed = 1.0f;
+  const auto fast = evaluateBrushDynamics(dynamics, input);
+  CHECK(slow.opacity < fast.opacity);
+
+  const auto neutral = evaluateBrushDynamics(BrushDynamics{}, input);
+  CHECK(near(neutral.size, 1.0f) && near(neutral.opacity, 1.0f) &&
+        near(neutral.angle, 0.0f) && near(neutral.spacing, 1.0f) && near(neutral.scatter, 0.0f));
+}
 
 static void testMathEasing() {
   Mat3 m = Mat3::translate({10, 5}) * Mat3::rotate(0.7f) * Mat3::scale(2, 3);
@@ -224,7 +261,7 @@ static void testEngine() {
 }
 
 int main() {
-  testMathEasing(); testKeyframes(); testBrush(); testBrushPreview(); testEdit(); testPerform(); testIo(); testEngine();
+  testBrushDynamics(); testMathEasing(); testKeyframes(); testBrush(); testBrushPreview(); testEdit(); testPerform(); testIo(); testEngine();
   std::printf("%d verificações, %d falhas\n", g_run, g_fail);
   return g_fail ? 1 : 0;
 }

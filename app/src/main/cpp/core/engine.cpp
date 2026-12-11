@@ -548,7 +548,7 @@ void Engine::beginStroke(const Ptr& p, int toolType) {
     params.frame = drawLocal_.load();
     params.time = float(drawLocal_.load()) / float(std::max(1, mv_->fps));
     const float smoothing = brush_.stabilizer == StabilizerMode::Smoothing ? brush_.smoothing : 0.0f;
-    animStroke_ = std::make_unique<AnimBrushStroke>(*bm, id, params, animBrushParams_, smoothing);
+    animStroke_ = std::make_unique<AnimBrushStroke>(*bm, id, params, animBrushParams_, smoothing, brushDynamics_);
     if (animStroke_->valid()) {
       const Vec2 stage = toStage(p.p);
       ab::InputSample sample;

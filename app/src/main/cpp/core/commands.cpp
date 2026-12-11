@@ -516,6 +516,34 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
       e.animBrushParams_[key] = value; e.bump(); return true;
     };
 
+    // ---------- dinâmica universal de pincéis (sensores + curvas) ----------
+    t["brushDynamicSensor"] = [](Engine& e, S, R a) {
+      const int target = std::clamp(int(A(a, 0)), 0, int(BrushDynamicTarget::Count) - 1);
+      const int slot = std::clamp(int(A(a, 1)), 0, 2);
+      auto& channel = e.brushDynamics_.targets[std::size_t(target)];
+      auto& rule = channel.sensors[std::size_t(slot)];
+      rule.enabled = A(a, 2) > 0.5;
+      rule.sensor = BrushDynamicSensor(std::clamp(int(A(a, 3)), 0, int(BrushDynamicSensor::Count) - 1));
+      rule.strength = std::clamp(float(A(a, 4, 1.0)), 0.0f, 1.0f);
+      for (int i = 0; i < 5; ++i) rule.curve[std::size_t(i)] = std::clamp(float(A(a, 5 + std::size_t(i), i * 0.25)), 0.0f, 1.0f);
+      channel.enabled = std::any_of(channel.sensors.begin(), channel.sensors.end(), [](const BrushSensorCurve& sensor) { return sensor.enabled; });
+      e.bump(); return true;
+    };
+    t["brushDynamicCombine"] = [](Engine& e, S, R a) {
+      const int target = std::clamp(int(A(a, 0)), 0, int(BrushDynamicTarget::Count) - 1);
+      const int mode = std::clamp(int(A(a, 1)), 0, int(BrushDynamicCombine::Difference));
+      e.brushDynamics_.targets[std::size_t(target)].combine = BrushDynamicCombine(mode);
+      e.bump(); return true;
+    };
+    t["brushDynamicsEnabled"] = [](Engine& e, S, R a) {
+      e.brushDynamics_.enabled = A(a, 0, 1.0) > 0.5;
+      e.bump(); return true;
+    };
+    t["brushDynamicsReset"] = [](Engine& e, S, R) {
+      e.brushDynamics_ = BrushDynamics{};
+      e.bump(); return true;
+    };
+
     // ---------- pincel ----------
     t["tool"] = [](Engine& e, S, R a) { e.brush_.kind = BrushKind(std::clamp(int(A(a, 0)), 0, 2)); e.bump(); return true; };
     t["brushSize"] = [](Engine& e, S, R a) { e.brush_.size = std::clamp(float(A(a, 0)), 1.0f, 400.0f); e.bump(); return true; };
@@ -654,7 +682,18 @@ std::string Engine::stateJson() {
       .field("smoothing", brush_.smoothing).field("stabilizer", int(brush_.stabilizer))
       .field("preset", int(brush_.preset)).field("brushId", animBrushId_).field("brushReady", animBrushReady_)
       .field("color", (unsigned)(0xFF000000u | (unsigned(brush_.color.r * 255.0f + 0.5f) << 16) | (unsigned(brush_.color.g * 255.0f + 0.5f) << 8) | unsigned(brush_.color.b * 255.0f + 0.5f)))
-      .field("onionOn", onionOn_).field("onionBefore", onionBefore_).field("onionAfter", onionAfter_).endObject();
+      .field("onionOn", onionOn_).field("onionBefore", onionBefore_).field("onionAfter", onionAfter_);
+  j.key("dynamics").beginObject().field("enabled", brushDynamics_.enabled).key("targets").beginArray();
+  for (const auto& channel : brushDynamics_.targets) {
+    j.beginObject().field("enabled", channel.enabled).field("combine", int(channel.combine)).key("sensors").beginArray();
+    for (const auto& rule : channel.sensors) {
+      j.beginObject().field("enabled", rule.enabled).field("sensor", int(rule.sensor)).field("strength", rule.strength).key("curve").beginArray();
+      for (float point : rule.curve) j.value(point);
+      j.endArray().endObject();
+    }
+    j.endArray().endObject();
+  }
+  j.endArray().endObject().endObject();
   j.endObject();
   return j.str();
 }

@@ -126,6 +126,7 @@ class Engine {
   int drawFt_{0};
   std::atomic<int> drawLocal_{0};
   BrushParams brush_;
+  BrushDynamics brushDynamics_{};
   bool eraserOverride_{false};
   bool onionOn_{true};
   int onionBefore_{1}, onionAfter_{1};

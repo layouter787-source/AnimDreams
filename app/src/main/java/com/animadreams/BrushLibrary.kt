@@ -65,6 +65,7 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
     var catalog by remember { mutableStateOf<List<AnimBrushItem>>(emptyList()) }
     var selectedCategory by remember { mutableStateOf("Todos") }
     var selectedBrushId by remember(draw.brushId) { mutableStateOf(draw.brushId) }
+    var showDynamics by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         catalog = withContext(Dispatchers.Default) { readAnimBrushCatalog() }
         if (selectedBrushId.isBlank()) selectedBrushId = catalog.firstOrNull { !it.eraser }?.id.orEmpty()
@@ -116,24 +117,32 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
                             Text(selected.name, color = Color.White, style = MaterialTheme.typography.titleSmall)
                             Text(selected.description, color = Muted, style = MaterialTheme.typography.bodySmall)
                             AnimBrushLargePreview(selected.id)
-                            Text("Configurações", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(selected.params, key = { it.key }) { param ->
-                                    var value by remember(selected.id, param.key) { mutableFloatStateOf(param.def) }
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(param.label, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                                            Text(String.format("%.2f", value), color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                FilterChip(selected = !showDynamics, onClick = { showDynamics = false }, label = { Text("Pincel") })
+                                FilterChip(selected = showDynamics, onClick = { showDynamics = true }, label = { Text("Dinâmica") })
+                            }
+                            if (showDynamics) {
+                                BrushDynamicsPanel(draw, Modifier.weight(1f).fillMaxWidth())
+                            } else {
+                                Text("Configurações", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(selected.params, key = { it.key }) { param ->
+                                        var value by remember(selected.id, param.key) { mutableFloatStateOf(param.def) }
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(param.label, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                                Text(String.format("%.2f", value), color = Muted, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Slider(
+                                                value = value.coerceIn(param.min, param.max),
+                                                onValueChange = {
+                                                    value = it
+                                                    Core.text("animBrushParam", param.key, it)
+                                                },
+                                                valueRange = param.min..param.max,
+                                                colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+                                            )
                                         }
-                                        Slider(
-                                            value = value.coerceIn(param.min, param.max),
-                                            onValueChange = {
-                                                value = it
-                                                Core.text("animBrushParam", param.key, it)
-                                            },
-                                            valueRange = param.min..param.max,
-                                            colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
-                                        )
                                     }
                                 }
                             }

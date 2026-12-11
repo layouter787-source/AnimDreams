@@ -16,11 +16,13 @@ data class ContentS(
     val ftracks: List<FTrack>, val keys: List<KeyTrackS>,
 ) { val end get() = start + dur }
 data class TrackS(val id: Int, val name: String, val visible: Boolean, val contents: List<ContentS>)
+data class BrushSensorCurveS(val enabled: Boolean = false, val sensor: Int = 0, val strength: Float = 1f, val curve: List<Float> = listOf(0f, 0.25f, 0.5f, 0.75f, 1f))
+data class BrushDynamicTargetS(val enabled: Boolean = false, val combine: Int = 0, val sensors: List<BrushSensorCurveS> = emptyList())
 data class DrawS(
     val content: Int, val ft: Int, val tool: Int, val size: Float, val opacity: Float, val hardness: Float,
     val color: Int, val onionOn: Boolean, val smoothing: Float = 0.35f,
     val stabilizer: Int = 1, val preset: Int = 0,
-    val brushId: String = "", val brushReady: Boolean = false,
+    val brushId: String = "", val brushReady: Boolean = false, val dynamics: List<BrushDynamicTargetS> = emptyList(),
 )
 data class Ui(
     val open: Boolean = false, val name: String = "", val fps: Int = 12, val w: Int = 1920, val h: Int = 1080,
@@ -44,6 +46,20 @@ fun parseUi(json: String, version: Long): Ui {
     if (!o.optBoolean("open")) return Ui(version = version)
     val m = o.getJSONObject("movie")
     val d = o.getJSONObject("draw")
+    val dynamicsJson = d.optJSONObject("dynamics")
+    val dynamicsTargets = dynamicsJson?.optJSONArray("targets")
+    val dynamics = if (dynamicsTargets == null) emptyList() else List(dynamicsTargets.length()) { ti ->
+        val target = dynamicsTargets.getJSONObject(ti)
+        val sensors = target.optJSONArray("sensors")
+        val parsedSensors = if (sensors == null) emptyList() else List(sensors.length()) { si ->
+            val sensor = sensors.getJSONObject(si)
+            val curveJson = sensor.optJSONArray("curve")
+            val curve = if (curveJson == null) listOf(0f, 0.25f, 0.5f, 0.75f, 1f)
+                else List(curveJson.length()) { ci -> curveJson.optDouble(ci, ci * 0.25).toFloat() }
+            BrushSensorCurveS(sensor.optBoolean("enabled"), sensor.optInt("sensor"), sensor.optDouble("strength", 1.0).toFloat(), curve)
+        }
+        BrushDynamicTargetS(target.optBoolean("enabled"), target.optInt("combine"), parsedSensors)
+    }
     val audio = o.optJSONArray("audio")?.mapObj { a ->
         AudioClipS(a.getInt("id"), a.getString("name"), a.getString("path"), a.getInt("start"), a.getInt("dur"), a.optDouble("gain", 1.0).toFloat())
     } ?: emptyList()
@@ -71,7 +87,7 @@ fun parseUi(json: String, version: Long): Ui {
         DrawS(d.getInt("content"), d.getInt("ft"), d.getInt("tool"), d.getDouble("size").toFloat(), d.getDouble("opacity").toFloat(),
             d.getDouble("hardness").toFloat(), d.getLong("color").toInt(), d.getBoolean("onionOn"),
             d.optDouble("smoothing", 0.35).toFloat(), d.optInt("stabilizer", 1), d.optInt("preset", 0),
-            d.optString("brushId", ""), d.optBoolean("brushReady", false)),
+            d.optString("brushId", ""), d.optBoolean("brushReady", false), dynamics),
         version, audio,
     )
 }
