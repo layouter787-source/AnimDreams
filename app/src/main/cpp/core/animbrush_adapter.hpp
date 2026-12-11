@@ -10,6 +10,7 @@
 #include "animbrush/library.hpp"
 #include "bitmap.hpp"
 #include "brush_dynamics.hpp"
+#include "stroke_stabilizer.hpp"
 #include "history.hpp"
 
 namespace pd {
@@ -68,10 +69,11 @@ class AnimBrushStroke {
   bool active_{false};
   float smoothing_{0.0f};
   BrushDynamics dynamics_{};
-  ab::Vec2 smoothed_{}, lastRaw_{};
+  ab::Vec2 lastRaw_{};
+  RopeStabilizer stabilizer_;
   ab::InputSample lastInput_{};
-  bool hasSample_{false}, hasRaw_{false};
-  float smoothedPressure_{1.0f}, maxPressure_{1.0f};
+  bool hasRaw_{false};
+  float maxPressure_{1.0f};
   float elapsed_{0.0f}, totalDistance_{0.0f}, smoothedSpeed_{0.0f};
   std::uint32_t sampleIndex_{0};
   void updateDynamics(const ab::InputSample& sample);
