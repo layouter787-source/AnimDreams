@@ -228,7 +228,12 @@ private fun BrushValueSlider(label: String, value: Float, range: ClosedFloatingP
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-            Text("${(value * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
+            val displayValue = if (range.start >= 0f && range.endInclusive <= 1f) {
+                "${(value * 100).toInt()}%"
+            } else {
+                String.format("%.0f", value)
+            }
+            Text(displayValue, color = Muted, style = MaterialTheme.typography.labelSmall)
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
