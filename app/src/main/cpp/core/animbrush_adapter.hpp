@@ -57,6 +57,7 @@ class AnimBrushStroke {
  private:
   AnimBrushSurface surface_;
   std::unique_ptr<ab::Brush> brush_;
+  ab::StrokeParams params_;
   bool active_{false};
 };
 

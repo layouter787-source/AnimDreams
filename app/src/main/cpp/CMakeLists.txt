@@ -5,10 +5,15 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Biblioteca completa de pincéis AnimBrush (500 entradas + máscaras/texturas).
+set(ANIMBRUSH_BUILD_DEMO OFF CACHE BOOL "Disable standalone AnimBrush demo in the app" FORCE)
+add_subdirectory(animbrush)
+
 # Núcleo portátil (sem Android): modelo, pincel, animação, perform, histórico, I/O, exportação.
 file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/core/*.cpp)
 add_library(pdcore STATIC ${CORE_SOURCES})
 target_include_directories(pdcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+target_link_libraries(pdcore PUBLIC animbrush)
 target_compile_options(pdcore PRIVATE -Wall -Wextra -O2)
 
 # Biblioteca nativa carregada pelo Kotlin (System.loadLibrary("animadreams")).

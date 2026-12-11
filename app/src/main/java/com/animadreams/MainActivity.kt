@@ -1,6 +1,7 @@
 package com.animadreams
 
 import android.os.Bundle
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,6 +15,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         System.loadLibrary("animadreams")
+        val brushPack = File(filesDir, "animbrush/stamps.abpack")
+        if (!brushPack.exists() || brushPack.length() < 1024L) {
+            brushPack.parentFile?.mkdirs()
+            assets.open("animbrush/stamps.abpack").use { input ->
+                brushPack.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
         nativeInit(filesDir.absolutePath.toByteArray())
         enableEdgeToEdge()
         setContent { AnimaTheme { App() } }
