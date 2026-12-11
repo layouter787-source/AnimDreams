@@ -22,7 +22,7 @@ data class DrawS(
     val content: Int, val ft: Int, val tool: Int, val size: Float, val opacity: Float, val hardness: Float,
     val color: Int, val onionOn: Boolean, val smoothing: Float = 0.35f,
     val stabilizer: Int = 1, val preset: Int = 0,
-    val brushId: String = "", val brushReady: Boolean = false, val dynamics: List<BrushDynamicTargetS> = emptyList(),
+    val brushId: String = "", val brushReady: Boolean = false, val dynamics: List<BrushDynamicTargetS> = emptyList(), val brushParams: Map<String, Float> = emptyMap(),
 )
 data class Ui(
     val open: Boolean = false, val name: String = "", val fps: Int = 12, val w: Int = 1920, val h: Int = 1080,
@@ -46,6 +46,11 @@ fun parseUi(json: String, version: Long): Ui {
     if (!o.optBoolean("open")) return Ui(version = version)
     val m = o.getJSONObject("movie")
     val d = o.getJSONObject("draw")
+    val brushParams = mutableMapOf<String, Float>()
+    d.optJSONObject("brushParams")?.let { params ->
+        val keys = params.keys()
+        while (keys.hasNext()) { val key = keys.next(); brushParams[key] = params.optDouble(key).toFloat() }
+    }
     val dynamicsJson = d.optJSONObject("dynamics")
     val dynamicsTargets = dynamicsJson?.optJSONArray("targets")
     val dynamics = if (dynamicsTargets == null) emptyList() else List(dynamicsTargets.length()) { ti ->
@@ -87,7 +92,7 @@ fun parseUi(json: String, version: Long): Ui {
         DrawS(d.getInt("content"), d.getInt("ft"), d.getInt("tool"), d.getDouble("size").toFloat(), d.getDouble("opacity").toFloat(),
             d.getDouble("hardness").toFloat(), d.getLong("color").toInt(), d.getBoolean("onionOn"),
             d.optDouble("smoothing", 0.35).toFloat(), d.optInt("stabilizer", 1), d.optInt("preset", 0),
-            d.optString("brushId", ""), d.optBoolean("brushReady", false), dynamics),
+            d.optString("brushId", ""), d.optBoolean("brushReady", false), dynamics, brushParams),
         version, audio,
     )
 }

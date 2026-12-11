@@ -127,7 +127,7 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
                                 Text("Configurações", color = Color.White, style = MaterialTheme.typography.labelLarge)
                                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(selected.params, key = { it.key }) { param ->
-                                        var value by remember(selected.id, param.key) { mutableFloatStateOf(param.def) }
+                                        var value by remember(selected.id, param.key, draw.brushParams[param.key]) { mutableFloatStateOf(draw.brushParams[param.key] ?: param.def) }
                                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(param.label, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))

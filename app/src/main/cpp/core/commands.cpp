@@ -683,6 +683,9 @@ std::string Engine::stateJson() {
       .field("preset", int(brush_.preset)).field("brushId", animBrushId_).field("brushReady", animBrushReady_)
       .field("color", (unsigned)(0xFF000000u | (unsigned(brush_.color.r * 255.0f + 0.5f) << 16) | (unsigned(brush_.color.g * 255.0f + 0.5f) << 8) | unsigned(brush_.color.b * 255.0f + 0.5f)))
       .field("onionOn", onionOn_).field("onionBefore", onionBefore_).field("onionAfter", onionAfter_);
+  j.key("brushParams").beginObject();
+  for (const auto& [key, value] : animBrushParams_) j.field(key.c_str(), value);
+  j.endObject();
   j.key("dynamics").beginObject().field("enabled", brushDynamics_.enabled).key("targets").beginArray();
   for (const auto& channel : brushDynamics_.targets) {
     j.beginObject().field("enabled", channel.enabled).field("combine", int(channel.combine)).key("sensors").beginArray();
