@@ -69,6 +69,7 @@ class AnimBrushStroke {
   float smoothing_{0.0f};
   BrushDynamics dynamics_{};
   ab::Vec2 smoothed_{}, lastRaw_{};
+  ab::InputSample lastInput_{};
   bool hasSample_{false}, hasRaw_{false};
   float smoothedPressure_{1.0f}, maxPressure_{1.0f};
   float elapsed_{0.0f}, totalDistance_{0.0f}, smoothedSpeed_{0.0f};

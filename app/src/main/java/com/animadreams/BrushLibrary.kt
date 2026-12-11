@@ -153,7 +153,7 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
                 }
                 Divider(color = Line)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Estabilização", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text("Smoothing (corda)", color = Color.White, style = MaterialTheme.typography.labelMedium)
                     Slider(
                         value = draw.smoothing.coerceIn(0f, 1f),
                         onValueChange = { Core.cmd("brushSmoothing", it) },

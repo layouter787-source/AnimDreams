@@ -362,6 +362,22 @@ void Engine::touch(const TouchEvent& e) {
   // up / cancel
   if (e.toolType == 2 || e.toolType == 4) stylusDown_ = false;
   const std::size_t before = ptr_.size();
+  if (e.action == 2 && before == 1 && (stroke_ || animStroke_) && space_ == Space::Draw) {
+    const std::int64_t previousTime = it->second.timeMs;
+    const Vec2 stage = toStage(pos);
+    if (animStroke_) {
+      ab::InputSample sample;
+      sample.x = stage.x; sample.y = stage.y;
+      sample.pressure = std::clamp(e.pressure, 0.0f, 1.0f);
+      sample.tiltX = e.tiltX; sample.tiltY = e.tiltY;
+      sample.rotation = e.rotation; sample.tangentialPressure = e.tangentialPressure;
+      const auto elapsed = (e.timeMs > previousTime && previousTime > 0) ? e.timeMs - previousTime : 16;
+      sample.dt = std::clamp(float(elapsed) / 1000.0f, 1.0f / 240.0f, 0.1f);
+      animStroke_->move(sample);
+    } else if (stroke_) {
+      stroke_->add(stage, std::clamp(e.pressure, 0.0f, 1.0f));
+    }
+  }
   ptr_.erase(it);
   if (before == 1) {
     if (stroke_ || animStroke_) endStroke(e.action == 3);

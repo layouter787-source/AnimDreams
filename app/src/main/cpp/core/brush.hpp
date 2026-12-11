@@ -25,7 +25,7 @@ struct BrushParams {
   float spacing{0.1f};         // fração do diâmetro
   float pressureSize{0.65f};   // quanto a pressão afeta o tamanho
   float pressureOpacity{0.0f}; // quanto a pressão afeta a opacidade
-  float smoothing{0.35f};      // suavização adaptativa da linha
+  float smoothing{0.35f};      // intensidade do estabilizador por corda
   StabilizerMode stabilizer{StabilizerMode::Smoothing};
   BrushPreset preset{BrushPreset::Pencil};
   float scatter{0.0f};         // dispersão determinística por carimbo

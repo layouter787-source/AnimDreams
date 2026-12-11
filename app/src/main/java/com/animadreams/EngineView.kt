@@ -38,8 +38,9 @@ class EngineSurface(context: Context) : SurfaceView(context), SurfaceHolder.Call
             ?: e.getAxisValue(MotionEvent.AXIS_TILT, i)).coerceIn(0f, 1.5707f)
         val orientation = historyPosition?.let { e.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, i, it) }
             ?: e.getAxisValue(MotionEvent.AXIS_ORIENTATION, i)
-        val tangential = (historyPosition?.let { e.getHistoricalAxisValue(MotionEvent.AXIS_TANGENTIAL_PRESSURE, i, it) }
-            ?: e.getAxisValue(MotionEvent.AXIS_TANGENTIAL_PRESSURE, i)).coerceIn(-1f, 1f)
+        // O MotionEvent público do Android não expõe um eixo de pressão tangencial.
+        // Mantemos 0 até existir uma API/hardware que realmente forneça esse dado.
+        val tangential = 0f
         val magnitude = kotlin.math.sin(tilt)
         nativeTouch(action, e.getPointerId(i), x, y, pressure, e.getToolType(i),
             kotlin.math.sin(orientation) * magnitude, kotlin.math.cos(orientation) * magnitude,

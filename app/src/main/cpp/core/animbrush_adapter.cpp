@@ -290,6 +290,7 @@ void AnimBrushStroke::begin(const ab::InputSample& sample) {
   if (!brush_ || active_) return;
   smoothed_ = {sample.x, sample.y};
   lastRaw_ = smoothed_;
+  lastInput_ = sample;
   hasSample_ = true;
   hasRaw_ = false;
   smoothedPressure_ = std::clamp(sample.pressure, 0.0f, 1.0f);
@@ -306,20 +307,31 @@ void AnimBrushStroke::move(const ab::InputSample& sample) {
   ab::InputSample filtered = sample;
   const ab::Vec2 raw{sample.x, sample.y};
   const float dt = std::clamp(sample.dt, 1.0f / 240.0f, 0.1f);
-  float speed01 = 0.0f;
+  const ab::Vec2 rawDelta = hasRaw_ ? raw - lastRaw_ : ab::Vec2{};
+  const float rawSpeed = rawDelta.len() / dt;
+  const float speed01 = ab::clampf(rawSpeed / 1800.0f);
+
   if (hasSample_) {
-    const ab::Vec2 delta = raw - smoothed_;
-    const float speed = delta.len() / dt;
-    speed01 = ab::clampf(speed / 1500.0f);
-    // Krita-like adaptive stabilisation: slow strokes receive stronger filtering,
-    // while fast movements regain cursor response instead of dragging behind.
     if (smoothing_ > 0.001f) {
-      const float slowAlpha = ab::lerpf(1.0f, 0.14f, smoothing_);
-      const float alpha = std::clamp(ab::lerpf(slowAlpha, 0.96f, speed01), 0.04f, 1.0f);
-      smoothed_ += delta * alpha;
+      // Estabilização por corda: a ponta filtrada acompanha o cursor presa por
+      // uma corda virtual. A distância máxima cresce com a intensidade do slider.
+      // A resposta é temporal (não depende da taxa de amostragem do ecrã).
+      const ab::Vec2 toPointer = raw - smoothed_;
+      const float distance = toPointer.len();
+      const float ropeLength = 18.0f * smoothing_;
+      ab::Vec2 ropeTarget = raw;
+      if (distance > ropeLength && distance > 1.0e-4f) {
+        ropeTarget = raw - toPointer * (ropeLength / distance);
+      }
+
+      const float followRate = ab::lerpf(24.0f, 72.0f, speed01);
+      const float alpha = 1.0f - std::exp(-followRate * dt);
+      smoothed_ += (ropeTarget - smoothed_) * alpha;
       filtered.x = smoothed_.x;
       filtered.y = smoothed_.y;
-      const float pressureAlpha = std::clamp(ab::lerpf(0.22f, 0.78f, speed01), 0.08f, 1.0f);
+
+      const float pressureRate = ab::lerpf(26.0f, 72.0f, speed01);
+      const float pressureAlpha = 1.0f - std::exp(-pressureRate * dt);
       smoothedPressure_ += (sample.pressure - smoothedPressure_) * pressureAlpha;
       filtered.pressure = std::clamp(smoothedPressure_, 0.0f, 1.0f);
     } else {
@@ -328,8 +340,10 @@ void AnimBrushStroke::move(const ab::InputSample& sample) {
     }
   }
   hasSample_ = true;
+  lastInput_ = sample;
   updateDynamics(sample);
   brush_->move(surface_, filtered);
+  lastInput_ = sample;
 }
 
 void AnimBrushStroke::hold(float dt) {
@@ -337,7 +351,18 @@ void AnimBrushStroke::hold(float dt) {
 }
 
 std::vector<TileDelta> AnimBrushStroke::finish() {
-  if (brush_ && active_) brush_->end(surface_);
+  if (brush_ && active_) {
+    // Ao levantar a caneta, fecha o traço na posição real do último sample.
+    // Isto evita que a corda deixe o traço visivelmente suspenso atrás do cursor.
+    if (smoothing_ > 0.001f && hasRaw_) {
+      ab::InputSample endpoint = lastInput_;
+      endpoint.x = lastRaw_.x;
+      endpoint.y = lastRaw_.y;
+      brush_->move(surface_, endpoint);
+      smoothed_ = lastRaw_;
+    }
+    brush_->end(surface_);
+  }
   active_ = false;
   return surface_.takeDeltas();
 }
