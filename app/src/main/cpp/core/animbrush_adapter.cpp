@@ -292,7 +292,7 @@ void AnimBrushStroke::begin(const ab::InputSample& sample) {
   lastRaw_ = {sample.x, sample.y};
   lastInput_ = sample;
   hasRaw_ = false;
-  maxPressure_ = smoothedPressure_;
+  maxPressure_ = std::clamp(sample.pressure, 0.0f, 1.0f);
   elapsed_ = totalDistance_ = smoothedSpeed_ = 0.0f;
   sampleIndex_ = 0;
   updateDynamics(sample);
