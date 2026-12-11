@@ -119,7 +119,7 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
                             if (settingsOpen) selected?.name ?: "Definições do pincel" else "Pincéis",
                             style = MaterialTheme.typography.titleMedium, color = Color.White
                         )
-                        if (!settingsOpen) Text("\${catalog.size} pincéis", style = MaterialTheme.typography.labelSmall, color = Muted)
+                        if (!settingsOpen) Text("${catalog.size} pincéis", style = MaterialTheme.typography.labelSmall, color = Muted)
                     }
                     IcBtn(Ic.Check, onDismiss, box = 36.dp, tint = Muted)
                 }
@@ -228,7 +228,7 @@ private fun BrushValueSlider(label: String, value: Float, range: ClosedFloatingP
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-            Text("\${(value * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
+            Text("${(value * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
@@ -265,7 +265,7 @@ private fun BrushPressurePanel(draw: DrawS, modifier: Modifier = Modifier) {
                     send(0, it, sizeStrength, sizeRule)
                 })
             }
-            Text("Influência \${(sizeStrength * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
+            Text("Influência ${(sizeStrength * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
             Slider(sizeStrength, {
                 sizeStrength = it
                 if (sizeEnabled) send(0, true, it, sizeRule)
@@ -280,7 +280,7 @@ private fun BrushPressurePanel(draw: DrawS, modifier: Modifier = Modifier) {
                     send(1, it, opacityStrength, opacityRule)
                 })
             }
-            Text("Influência \${(opacityStrength * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
+            Text("Influência ${(opacityStrength * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
             Slider(opacityStrength, {
                 opacityStrength = it
                 if (opacityEnabled) send(1, true, it, opacityRule)
