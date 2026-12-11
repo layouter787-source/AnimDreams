@@ -6,6 +6,7 @@
 
 #include "bitmap.hpp"
 #include "math.hpp"
+#include "stroke_stabilizer.hpp"
 
 namespace pd {
 
@@ -41,7 +42,7 @@ struct TileDelta {
 class Stroke {
  public:
   Stroke(Bitmap& bm, const BrushParams& p);
-  void add(Vec2 pos, float pressure);
+  void add(Vec2 pos, float pressure, float dt = 1.0f / 60.0f);
   void finish();
   void cancel();  // desfaz tudo que este traço pintou
   std::vector<TileDelta> takeDeltas();
@@ -58,6 +59,7 @@ class Stroke {
   std::unordered_map<int, Touched> touched_;
   bool started_{false};
   Vec2 smooth_{}, ctrl_{}, mid_{}, lastRaw_{};
+  RopeStabilizer stabilizer_;
   std::uint32_t stampIndex_{0};
   float pr_{1}, carry_{0};
   float smudge_[4]{};
