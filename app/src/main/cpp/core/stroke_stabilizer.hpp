@@ -62,7 +62,7 @@ class RopeStabilizer {
     const float strengthFactor = std::lerp(1.0f, 0.58f, strength);
     const float followRate = response * strengthFactor;
     const float alpha = 1.0f - std::exp(-followRate * dt);
-    position_ += (target - position_) * alpha;
+    position_ = position_ + (target - position_) * alpha;
 
     const float pressureRate = std::max(8.0f, followRate * 1.45f);
     const float pressureAlpha = 1.0f - std::exp(-pressureRate * dt);
