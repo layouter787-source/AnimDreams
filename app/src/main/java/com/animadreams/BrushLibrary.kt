@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,7 +29,7 @@ import org.json.JSONArray
 
 private data class AnimBrushParam(val key: String, val label: String, val def: Float, val min: Float, val max: Float)
 private data class AnimBrushItem(
-    val id: String, val name: String, val category: String, val description: String,
+    val id: String, val name: String, val category: String,
     val eraser: Boolean, val params: List<AnimBrushParam>
 )
 
@@ -40,12 +41,14 @@ private fun readAnimBrushCatalog(): List<AnimBrushItem> {
         val p = item.optJSONArray("params") ?: JSONArray()
         AnimBrushItem(
             item.optString("id"), item.optString("name"), item.optString("category"),
-            item.optString("description"), item.optBoolean("eraser"),
+            item.optBoolean("eraser"),
             List(p.length()) { j ->
                 val param = p.getJSONObject(j)
-                AnimBrushParam(param.optString("key"), param.optString("label"),
+                AnimBrushParam(
+                    param.optString("key"), param.optString("label"),
                     param.optDouble("def").toFloat(), param.optDouble("min").toFloat(),
-                    param.optDouble("max", 1.0).toFloat())
+                    param.optDouble("max", 1.0).toFloat()
+                )
             }
         )
     }
@@ -65,105 +68,223 @@ fun BrushLibraryDialog(draw: DrawS, onDismiss: () -> Unit) {
     var catalog by remember { mutableStateOf<List<AnimBrushItem>>(emptyList()) }
     var selectedCategory by remember { mutableStateOf("Todos") }
     var selectedBrushId by remember(draw.brushId) { mutableStateOf(draw.brushId) }
-    var showDynamics by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var settingsTab by remember { mutableIntStateOf(0) }
+    var draftParams by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var size by remember { mutableFloatStateOf(draw.size) }
+    var opacity by remember { mutableFloatStateOf(draw.opacity) }
+    var hardness by remember { mutableFloatStateOf(draw.hardness) }
+    var smoothing by remember { mutableFloatStateOf(draw.smoothing) }
+
     LaunchedEffect(Unit) {
         catalog = withContext(Dispatchers.Default) { readAnimBrushCatalog() }
-        if (selectedBrushId.isBlank()) selectedBrushId = catalog.firstOrNull { !it.eraser }?.id.orEmpty()
     }
+
     val categories = remember(catalog) { listOf("Todos") + catalog.map { it.category }.distinct() }
     val filtered = remember(catalog, selectedCategory) {
         if (selectedCategory == "Todos") catalog else catalog.filter { it.category == selectedCategory }
     }
     val selected = catalog.firstOrNull { it.id == selectedBrushId }
 
+    LaunchedEffect(draw.brushId, draw.brushParams, draw.size, draw.opacity, draw.hardness, draw.smoothing) {
+        if (settingsOpen && draw.brushId == selectedBrushId) {
+            selected?.let { brush ->
+                draftParams = brush.params.associate { p -> p.key to (draw.brushParams[p.key] ?: p.def) }
+            }
+            size = draw.size
+            opacity = draw.opacity
+            hardness = draw.hardness
+            smoothing = draw.smoothing
+        }
+    }
+
+    fun selectBrush(brush: AnimBrushItem) {
+        selectedBrushId = brush.id
+        settingsTab = 0
+        draftParams = brush.params.associate { p -> p.key to (draw.brushParams[p.key] ?: p.def) }
+        Core.text("animBrushSelect", brush.id)
+        settingsOpen = true
+    }
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.88f).widthIn(max = 560.dp),
             shape = RoundedCornerShape(22.dp), color = Panel, shadowElevation = 18.dp,
         ) {
-            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (settingsOpen) IcBtn(Ic.Back, { settingsOpen = false }, box = 36.dp)
                     Column(Modifier.weight(1f)) {
-                        Text("Biblioteca de pincéis", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                        Text("${catalog.size} pincéis", style = MaterialTheme.typography.labelSmall, color = Muted)
-                    }
-                    IcBtn(Ic.Check, onDismiss, box = 34.dp, tint = Muted)
-                }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    categories.forEach { category ->
-                        FilterChip(
-                            selected = selectedCategory == category,
-                            onClick = { selectedCategory = category },
-                            label = { Text(category.replaceFirstChar { it.uppercase() }) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Accent.copy(alpha = 0.18f),
-                                selectedLabelColor = Color.White,
-                                labelColor = Muted
-                            )
+                        Text(
+                            if (settingsOpen) selected?.name ?: "Definições do pincel" else "Pincéis",
+                            style = MaterialTheme.typography.titleMedium, color = Color.White
                         )
+                        if (!settingsOpen) Text("\${catalog.size} pincéis", style = MaterialTheme.typography.labelSmall, color = Muted)
                     }
+                    IcBtn(Ic.Check, onDismiss, box = 36.dp, tint = Muted)
                 }
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LazyColumn(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        items(filtered, key = { it.id }) { brush ->
-                            AnimBrushRow(brush, selectedBrushId == brush.id) {
-                                selectedBrushId = brush.id
-                                Core.text("animBrushSelect", brush.id)
-                            }
+
+                if (!settingsOpen) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        categories.forEach { category ->
+                            FilterChip(
+                                selected = selectedCategory == category,
+                                onClick = { selectedCategory = category },
+                                label = { Text(category.replaceFirstChar { it.uppercase() }) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Accent.copy(alpha = 0.18f),
+                                    selectedLabelColor = Color.White,
+                                    labelColor = Muted
+                                )
+                            )
                         }
                     }
-                    Column(Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        if (selected != null) {
-                            Text(selected.name, color = Color.White, style = MaterialTheme.typography.titleSmall)
-                            Text(selected.description, color = Muted, style = MaterialTheme.typography.bodySmall)
-                            AnimBrushLargePreview(selected.id)
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                FilterChip(selected = !showDynamics, onClick = { showDynamics = false }, label = { Text("Pincel") })
-                                FilterChip(selected = showDynamics, onClick = { showDynamics = true }, label = { Text("Dinâmica") })
-                            }
-                            if (showDynamics) {
-                                BrushDynamicsPanel(draw, Modifier.weight(1f).fillMaxWidth())
-                            } else {
-                                Text("Configurações", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(selected.params, key = { it.key }) { param ->
-                                        var value by remember(selected.id, param.key, draw.brushParams[param.key]) { mutableFloatStateOf(draw.brushParams[param.key] ?: param.def) }
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(param.label, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                                                Text(String.format("%.2f", value), color = Muted, style = MaterialTheme.typography.labelSmall)
-                                            }
-                                            Slider(
-                                                value = value.coerceIn(param.min, param.max),
-                                                onValueChange = {
-                                                    value = it
-                                                    Core.text("animBrushParam", param.key, it)
-                                                },
-                                                valueRange = param.min..param.max,
-                                                colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
-                                            )
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(filtered, key = { it.id }) { brush ->
+                            AnimBrushRow(brush, selectedBrushId == brush.id) { selectBrush(brush) }
+                        }
+                    }
+                } else if (selected != null) {
+                    AnimBrushLargePreview(selected.id)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = settingsTab == 0, onClick = { settingsTab = 0 }, label = { Text("Pincel") })
+                        FilterChip(selected = settingsTab == 1, onClick = { settingsTab = 1 }, label = { Text("Pressão") })
+                        FilterChip(selected = settingsTab == 2, onClick = { settingsTab = 2 }, label = { Text("Dinâmica") })
+                    }
+
+                    when (settingsTab) {
+                        0 -> {
+                            Column(
+                                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                BrushValueSlider("Tamanho", size, 1f..400f) {
+                                    size = it
+                                    Core.cmd("brushSize", it)
+                                }
+                                BrushValueSlider("Opacidade", opacity, 0.05f..1f) {
+                                    opacity = it
+                                    Core.cmd("brushOpacity", it)
+                                }
+                                BrushValueSlider("Dureza", hardness, 0f..1f) {
+                                    hardness = it
+                                    Core.cmd("brushHardness", it)
+                                }
+                                selected.params.forEach { param ->
+                                    val value = (draftParams[param.key] ?: param.def).coerceIn(param.min, param.max)
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(param.label, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                            Text(String.format("%.2f", value), color = Muted, style = MaterialTheme.typography.labelSmall)
                                         }
+                                        Slider(
+                                            value = value,
+                                            onValueChange = { draftParams = draftParams + (param.key to it) },
+                                            valueRange = param.min..param.max,
+                                            colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+                                        )
                                     }
                                 }
+                                BrushValueSlider("Smoothing (corda)", smoothing, 0f..1f) {
+                                    smoothing = it
+                                    Core.cmd("brushSmoothing", it)
+                                }
                             }
-                        } else {
-                            Text("A carregar biblioteca…", color = Muted)
                         }
+                        1 -> BrushPressurePanel(draw, Modifier.weight(1f).fillMaxWidth())
+                        else -> BrushDynamicsPanel(draw, Modifier.weight(1f).fillMaxWidth())
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Button(
+                            onClick = {
+                                selected.params.forEach { param ->
+                                    draftParams[param.key]?.let { Core.text("animBrushParam", param.key, it) }
+                                }
+                                Core.cmd("brushSize", size)
+                                Core.cmd("brushOpacity", opacity)
+                                Core.cmd("brushHardness", hardness)
+                                Core.cmd("brushSmoothing", smoothing)
+                                onDismiss()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
+                        ) { Text("Aplicar") }
+                    }
+                } else {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("A carregar pincéis…", color = Muted)
                     }
                 }
-                Divider(color = Line)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Smoothing (corda)", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                    Slider(
-                        value = draw.smoothing.coerceIn(0f, 1f),
-                        onValueChange = { Core.cmd("brushSmoothing", it) },
-                        modifier = Modifier.weight(1f),
-                        valueRange = 0f..1f,
-                        colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
-                    )
-                    Text("${(draw.smoothing * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
-                }
             }
+        }
+    }
+}
+
+@Composable
+private fun BrushValueSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+            Text("\${(value * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+        )
+    }
+}
+
+@Composable
+private fun BrushPressurePanel(draw: DrawS, modifier: Modifier = Modifier) {
+    val sizeRule = draw.dynamics.getOrNull(0)?.sensors?.getOrNull(0) ?: BrushSensorCurveS()
+    val opacityRule = draw.dynamics.getOrNull(1)?.sensors?.getOrNull(0) ?: BrushSensorCurveS()
+    var sizeEnabled by remember(draw.brushId, sizeRule) { mutableStateOf(sizeRule.enabled && sizeRule.sensor == 0) }
+    var opacityEnabled by remember(draw.brushId, opacityRule) { mutableStateOf(opacityRule.enabled && opacityRule.sensor == 0) }
+    var sizeStrength by remember(draw.brushId, sizeRule) { mutableFloatStateOf(sizeRule.strength) }
+    var opacityStrength by remember(draw.brushId, opacityRule) { mutableFloatStateOf(opacityRule.strength) }
+
+    fun send(target: Int, enabled: Boolean, strength: Float, rule: BrushSensorCurveS) {
+        val curve = (0..4).map { rule.curve.getOrElse(it) { it * 0.25f } }
+        Core.cmd("brushDynamicSensor", target, 0, if (enabled) 1 else 0, 0, strength,
+            curve[0], curve[1], curve[2], curve[3], curve[4])
+    }
+
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Pressão da caneta", color = Color.White, style = MaterialTheme.typography.titleSmall)
+        Text("A pressão pode alterar o tamanho e a opacidade do traço.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Pressão no tamanho", color = Color.White, modifier = Modifier.weight(1f))
+                Switch(sizeEnabled, {
+                    sizeEnabled = it
+                    send(0, it, sizeStrength, sizeRule)
+                })
+            }
+            Text("Influência \${(sizeStrength * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
+            Slider(sizeStrength, {
+                sizeStrength = it
+                if (sizeEnabled) send(0, true, it, sizeRule)
+            }, valueRange = 0f..1f, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
+        }
+        Divider(color = Line)
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Pressão na opacidade", color = Color.White, modifier = Modifier.weight(1f))
+                Switch(opacityEnabled, {
+                    opacityEnabled = it
+                    send(1, it, opacityStrength, opacityRule)
+                })
+            }
+            Text("Influência \${(opacityStrength * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.labelSmall)
+            Slider(opacityStrength, {
+                opacityStrength = it
+                if (opacityEnabled) send(1, true, it, opacityRule)
+            }, valueRange = 0f..1f, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
         }
     }
 }
@@ -178,10 +299,10 @@ private fun AnimBrushRow(brush: AnimBrushItem, selected: Boolean, onClick: () ->
         color = if (selected) Accent.copy(alpha = 0.16f) else Color(0xFF292B30),
         border = BorderStroke(if (selected) 1.5.dp else 0.5.dp, if (selected) Accent else Line)
     ) {
-        Row(Modifier.padding(horizontal = 7.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (preview != null) Image(preview!!, null, Modifier.width(64.dp).height(27.dp), contentScale = ContentScale.Fit)
-            Spacer(Modifier.width(7.dp))
-            Text(brush.name, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+        Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (preview != null) Image(preview!!, null, Modifier.width(86.dp).height(34.dp), contentScale = ContentScale.Fit)
+            Spacer(Modifier.width(9.dp))
+            Text(brush.name, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
 }

@@ -601,6 +601,9 @@ const std::unordered_map<std::string, Engine::Cmd>& Engine::commands() {
       e.bump();
       return true;
     };
+    t["colorDrop"] = [](Engine& e, S, R a) {
+      return e.colorDrop({float(A(a, 0)), float(A(a, 1))});
+    };
     t["onion"] = [](Engine& e, S, R a) {
       e.onionOn_ = A(a, 0, 1) > 0.5;
       e.onionBefore_ = std::clamp(int(A(a, 1, 1)), 0, 6);

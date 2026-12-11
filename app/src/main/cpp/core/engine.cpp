@@ -1,6 +1,8 @@
 #include "engine.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cctype>
 #include <cstdlib>
 #include <chrono>
@@ -598,6 +600,135 @@ void Engine::endStroke(bool cancel) {
   stroke_.reset(); animStroke_.reset();
   strokeActive_ = false;
   bump(strokeCreatedFrame_ || !cancel);
+}
+
+
+bool Engine::colorDrop(Vec2 screen) {
+  if (!mv_ || space_ != Space::Draw || playing_ || stroke_ || animStroke_) return false;
+  Content* c = drawing();
+  if (!c) return false;
+
+  Structure before = mv_->s;
+  bool createdFrame = false;
+  Id art = 0;
+  if (c->type == ContentType::Drawing) {
+    art = c->art;
+  } else {
+    if (drawFt_ < 0 || drawFt_ >= int(c->ftracks.size()) || !c->ftracks[drawFt_].visible) return false;
+    const Frame* frame = frameAt(c->ftracks[drawFt_], drawLocal_);
+    createdFrame = !(frame && frame->art);
+    art = ensureFrameAt(*mv_, *c, drawFt_, drawLocal_);
+  }
+
+  Bitmap* bitmap = mv_->art(art);
+  if (!bitmap) {
+    if (createdFrame) mv_->s = std::move(before);
+    return false;
+  }
+
+  const Vec2 stage = toStage(screen);
+  const int sx = int(std::floor(stage.x));
+  const int sy = int(std::floor(stage.y));
+  if (sx < 0 || sy < 0 || sx >= bitmap->width() || sy >= bitmap->height()) {
+    if (createdFrame) mv_->s = std::move(before);
+    return false;
+  }
+
+  std::uint8_t target[4]{};
+  bitmap->getPixel(sx, sy, target);
+  const std::array<std::uint8_t, 4> replacement{
+    std::uint8_t(std::clamp(int(brush_.color.r * 255.0f + 0.5f), 0, 255)),
+    std::uint8_t(std::clamp(int(brush_.color.g * 255.0f + 0.5f), 0, 255)),
+    std::uint8_t(std::clamp(int(brush_.color.b * 255.0f + 0.5f), 0, 255)),
+    std::uint8_t(std::clamp(int(brush_.color.a * 255.0f + 0.5f), 0, 255))
+  };
+  if (std::equal(replacement.begin(), replacement.end(), target)) {
+    if (createdFrame) mv_->s = std::move(before);
+    return false;
+  }
+
+  constexpr int tolerance = 18;
+  auto matches = [&](int x, int y) {
+    if (x < 0 || y < 0 || x >= bitmap->width() || y >= bitmap->height()) return false;
+    std::uint8_t pixel[4]{};
+    bitmap->getPixel(x, y, pixel);
+    if (std::equal(replacement.begin(), replacement.end(), pixel)) return false;
+    for (int channel = 0; channel < 4; ++channel) {
+      if (std::abs(int(pixel[channel]) - int(target[channel])) > tolerance) return false;
+    }
+    return true;
+  };
+
+  struct SpanSeed { int x; int y; };
+  std::vector<SpanSeed> pending{{sx, sy}};
+  std::unordered_map<int, TileDelta> deltas;
+  std::unordered_map<int, Tile*> writableTiles;
+  std::size_t changedPixels = 0;
+
+  auto paintPixel = [&](int x, int y) {
+    const int tx = x / kTile;
+    const int ty = y / kTile;
+    const int key = ty * 4096 + tx;
+    auto it = deltas.find(key);
+    if (it == deltas.end()) {
+      TileDelta delta;
+      delta.tx = tx;
+      delta.ty = ty;
+      if (Tile* old = bitmap->tile(tx, ty)) delta.before.assign(old->px.begin(), old->px.end());
+      deltas.emplace(key, std::move(delta));
+      writableTiles[key] = &bitmap->ensure(tx, ty);
+    }
+    Tile* tile = writableTiles[key];
+    const std::size_t offset =
+        (std::size_t(y % kTile) * std::size_t(kTile) + std::size_t(x % kTile)) * 4;
+    for (int channel = 0; channel < 4; ++channel) {
+      tile->px[offset + std::size_t(channel)] = replacement[std::size_t(channel)];
+    }
+    ++changedPixels;
+  };
+
+  while (!pending.empty()) {
+    const SpanSeed seed = pending.back();
+    pending.pop_back();
+    if (!matches(seed.x, seed.y)) continue;
+
+    int left = seed.x;
+    int right = seed.x;
+    while (left > 0 && matches(left - 1, seed.y)) --left;
+    while (right + 1 < bitmap->width() && matches(right + 1, seed.y)) ++right;
+    for (int x = left; x <= right; ++x) paintPixel(x, seed.y);
+
+    for (const int adjacentY : {seed.y - 1, seed.y + 1}) {
+      if (adjacentY < 0 || adjacentY >= bitmap->height()) continue;
+      bool inRun = false;
+      for (int x = left; x <= right; ++x) {
+        const bool same = matches(x, adjacentY);
+        if (same && !inRun) pending.push_back({x, adjacentY});
+        inRun = same;
+      }
+    }
+  }
+
+  if (changedPixels == 0) {
+    if (createdFrame) mv_->s = std::move(before);
+    return false;
+  }
+
+  std::vector<TileDelta> completed;
+  completed.reserve(deltas.size());
+  for (auto& [key, delta] : deltas) {
+    Tile* tile = writableTiles[key];
+    tile->touch();
+    delta.after.assign(tile->px.begin(), tile->px.end());
+    completed.push_back(std::move(delta));
+  }
+
+  auto group = std::make_unique<GroupCmd>();
+  if (createdFrame) group->cmds.push_back(std::make_unique<StructCmd>(std::move(before), mv_->s));
+  group->cmds.push_back(std::make_unique<TileCmd>(art, std::move(completed)));
+  hist_.push(std::move(group));
+  bump(createdFrame);
+  return true;
 }
 
 // ===================== snapshot p/ renderizador =====================

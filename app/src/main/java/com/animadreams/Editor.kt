@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -34,6 +35,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -134,10 +137,14 @@ fun Editor(onExit: () -> Unit) {
         if (selectedAudioId != 0 && ui.audioClips.none { it.id == selectedAudioId }) selectedAudioId = 0
     }
     BackHandler { if (ui.space == 1) Core.cmd("exitDraw") else onExit() }
+    var canvasOrigin by remember { mutableStateOf(Offset.Zero) }
     Column(Modifier.fillMaxSize().background(Bg).systemBarsPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView({ EngineSurface(it) }, Modifier.fillMaxSize())
-            if (ui.space == 0) StageBar(ui, tr, onExit) else DrawOverlay(ui)
+            AndroidView(
+                { EngineSurface(it) },
+                Modifier.fillMaxSize().onGloballyPositioned { canvasOrigin = it.positionInRoot() }
+            )
+            if (ui.space == 0) StageBar(ui, tr, onExit) else DrawOverlay(ui, canvasOrigin)
         }
         if (ui.space == 0) TimelinePanel(ui, tr, selKey, { selKey = it }, selectedAudioId, { selectedAudioId = it ?: 0 }, panelH, { panelH = it }, onAddAudio = { audioPicker.launch(arrayOf("audio/*")) })
         else FlipPanel(ui, tr)
@@ -316,9 +323,12 @@ private fun VSlider(value: Float, onChange: (Float) -> Unit) {
 }
 
 @Composable
-private fun BoxScope.DrawOverlay(ui: Ui) {
+private fun BoxScope.DrawOverlay(ui: Ui, canvasOrigin: Offset) {
+    val context = LocalContext.current
     var colors by remember { mutableStateOf(false) }
     var brushLibrary by remember { mutableStateOf(false) }
+    var colorChipOrigin by remember { mutableStateOf(Offset.Zero) }
+    var dropPosition by remember { mutableStateOf<Offset?>(null) }
     val d = ui.draw
 
     Row(
@@ -332,17 +342,44 @@ private fun BoxScope.DrawOverlay(ui: Ui) {
         Pill {
             IcBtn(
                 Ic.Brush,
-                { if (d.tool == 0) brushLibrary = true else Core.cmd("tool", 0) },
+                { Core.cmd("tool", 0); brushLibrary = true },
                 tint = if (d.tool == 0) Accent else Ink,
                 box = 38.dp,
             )
             IcBtn(Ic.Smudge, { Core.cmd("tool", 1) }, tint = if (d.tool == 1) Accent else Ink, box = 38.dp)
             IcBtn(Ic.Eraser, { Core.cmd("tool", 2) }, tint = if (d.tool == 2) Accent else Ink, box = 38.dp)
             Box(
-                Modifier.padding(horizontal = 5.dp).size(25.dp).clip(CircleShape)
-                    .background(Color(d.color)).border(2.dp, Line, CircleShape)
+                Modifier.padding(horizontal = 5.dp).size(30.dp)
+                    .onGloballyPositioned { colorChipOrigin = it.positionInRoot() }
+                    .clip(CircleShape)
+                    .background(Color(d.color))
+                    .border(2.dp, Line, CircleShape)
                     .clickable { colors = !colors }
-            )
+                    .pointerInput(d.color, canvasOrigin, colorChipOrigin) {
+                        detectDragGestures(
+                            onDragStart = { start -> dropPosition = colorChipOrigin + start },
+                            onDragEnd = {
+                                val global = dropPosition
+                                if (global != null) {
+                                    val local = global - canvasOrigin
+                                    if (local.x >= 0f && local.y >= 0f &&
+                                        !Core.cmd("colorDrop", local.x, local.y)) {
+                                        Toast.makeText(context, "Não foi possível preencher essa área.", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                dropPosition = null
+                            },
+                            onDragCancel = { dropPosition = null },
+                            onDrag = { change, amount ->
+                                dropPosition = dropPosition?.plus(amount)
+                                change.consume()
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("↘", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 
@@ -392,7 +429,6 @@ private fun ColorSheet(ui: Ui, modifier: Modifier) {
             Slider(h, { h = it; push() }, valueRange = 0f..360f, colors = sc)
             Slider(s, { s = it; push() }, colors = sc)
             Slider(v, { v = it; push() }, colors = sc)
-            Slider(ui.draw.hardness, { Core.cmd("brushHardness", it) }, colors = sc)
         }
     }
 }
@@ -473,10 +509,16 @@ private fun FlipPanel(ui: Ui, tr: Transport) {
                     fontSize = 12.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                IcBtn(
-                    Ic.Onion,
-                    { Core.cmd("onion", if (ui.draw.onionOn) 0 else 1, 1, 1) },
-                    tint = if (ui.draw.onionOn) Accent else Ink,
+                FilterChip(
+                    selected = ui.draw.onionOn,
+                    onClick = { Core.cmd("onion", if (ui.draw.onionOn) 0 else 1, 1, 1) },
+                    label = { Text("Onion Skin", maxLines = 1) },
+                    leadingIcon = { Ico(Ic.Onion, tint = if (ui.draw.onionOn) Accent else Muted, size = 16.dp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Accent.copy(alpha = 0.16f),
+                        selectedLabelColor = Accent,
+                        labelColor = Ink
+                    )
                 )
                 Box {
                     IcBtn(Ic.Layers, { menu = true })

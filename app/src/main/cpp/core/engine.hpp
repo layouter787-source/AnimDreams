@@ -176,6 +176,7 @@ class Engine {
   bool edit(const std::function<bool()>& f);
   void beginStroke(const Ptr& p, int toolType);
   void endStroke(bool cancel);
+  bool colorDrop(Vec2 screen);
   Handle hitHandle(Content& c, Vec2 stage);
   Id pickContent(Vec2 stage);
   void beginDrag(Vec2 stage, Vec2 screen);
