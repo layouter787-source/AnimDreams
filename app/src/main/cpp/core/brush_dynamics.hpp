@@ -48,6 +48,8 @@ struct BrushDynamicInput {
   float time{0.0f};
   float fade{0.0f};
   float random{0.5f};
+  float randomPerStroke{0.5f};
+  float tangentialPressure{0.5f};
 };
 
 struct BrushDabModifiers {
@@ -90,6 +92,8 @@ inline float brushSensorValue(BrushDynamicSensor sensor, const BrushDynamicInput
     case BrushDynamicSensor::Time: return std::clamp(in.time, 0.0f, 1.0f);
     case BrushDynamicSensor::Fade: return std::clamp(in.fade, 0.0f, 1.0f);
     case BrushDynamicSensor::Random: return std::clamp(in.random, 0.0f, 1.0f);
+    case BrushDynamicSensor::RandomPerStroke: return std::clamp(in.randomPerStroke, 0.0f, 1.0f);
+    case BrushDynamicSensor::TangentialPressure: return std::clamp(in.tangentialPressure, 0.0f, 1.0f);
     case BrushDynamicSensor::Count: break;
   }
   return 0.0f;

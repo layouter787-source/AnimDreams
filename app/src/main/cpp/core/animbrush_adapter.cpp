@@ -86,22 +86,25 @@ void AnimBrushSurface::writeRaster(const ab::RasterSurface& raster, int x0, int 
 void AnimBrushSurface::drawDab(const ab::Dab& dab) {
   ab::Dab adjusted = dab;
   const std::uint32_t seed = dab.seed ? dab.seed :
-      ab::hash2(int(std::floor(dab.x)), int(std::floor(dab.y)), 0xA11B005u);
+      ab::hash2(int(std::floor(dab.x)), int(std::floor(dab.y)), strokeSeed_ ? strokeSeed_ : 0xA11B005u);
+  BrushDynamicInput input = dynamicInput_;
+  input.random = ab::hashf(ab::hash2(int(std::floor(dab.x * 4.0f)), int(std::floor(dab.y * 4.0f)), seed));
+  const BrushDabModifiers modifiers = evaluateBrushDynamics(dynamics_, input);
   const std::uint32_t randomKey = ab::hash2(int(std::floor(dab.x * 4.0f)),
                                              int(std::floor(dab.y * 4.0f)), seed);
   // Spacing dynamics thin the dab stream deterministically, preserving repeatable strokes.
-  if (modifiers_.spacing > 1.001f) {
-    const float density = std::clamp(1.0f / modifiers_.spacing, 0.03f, 1.0f);
+  if (modifiers.spacing > 1.001f) {
+    const float density = std::clamp(1.0f / modifiers.spacing, 0.03f, 1.0f);
     if (ab::hashf(ab::hash32(randomKey ^ 0x51ED270Bu)) > density) return;
   }
-  adjusted.radius *= std::clamp(modifiers_.size, 0.03f, 4.0f);
-  adjusted.opacity *= std::clamp(modifiers_.opacity, 0.0f, 2.0f);
-  adjusted.angle += modifiers_.angle;
+  adjusted.radius *= std::clamp(modifiers.size, 0.03f, 4.0f);
+  adjusted.opacity *= std::clamp(modifiers.opacity, 0.0f, 2.0f);
+  adjusted.angle += modifiers.angle;
   // Scatter is seeded by dab position, so replay/undo always renders identically.
-  if (modifiers_.scatter > 0.001f) {
+  if (modifiers.scatter > 0.001f) {
     const float sx = ab::hashf(ab::hash32(randomKey ^ 0x68BC21EBu)) * 2.0f - 1.0f;
     const float sy = ab::hashf(ab::hash32(randomKey ^ 0x02E5BE93u)) * 2.0f - 1.0f;
-    const float radius = std::max(0.5f, adjusted.radius) * modifiers_.scatter;
+    const float radius = std::max(0.5f, adjusted.radius) * modifiers.scatter;
     adjusted.x += sx * radius;
     adjusted.y += sy * radius;
   }
@@ -277,10 +280,10 @@ void AnimBrushStroke::updateDynamics(const ab::InputSample& sample) {
   input.distance = std::clamp(totalDistance_ / 1200.0f, 0.0f, 1.0f);
   input.time = std::clamp(elapsed_ / 10.0f, 0.0f, 1.0f);
   input.fade = std::clamp(totalDistance_ / 3000.0f, 0.0f, 1.0f);
-  const auto randomSeed = ab::hash2(int(std::floor(sample.x)), int(std::floor(sample.y)),
-                                    params_.seed ^ sampleIndex_);
-  input.random = ab::hashf(randomSeed);
-  surface_.setModifiers(evaluateBrushDynamics(dynamics_, input));
+  input.tangentialPressure = std::clamp(sample.tangentialPressure * 0.5f + 0.5f, 0.0f, 1.0f);
+  input.randomPerStroke = ab::hashf(ab::hash32(params_.seed ^ 0x6C8E9CF5u));
+  input.random = 0.5f;
+  surface_.setDynamics(dynamics_, input, params_.seed);
 }
 
 void AnimBrushStroke::begin(const ab::InputSample& sample) {

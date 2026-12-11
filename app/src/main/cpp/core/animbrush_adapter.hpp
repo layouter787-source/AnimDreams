@@ -23,7 +23,7 @@ class AnimBrushSurface final : public ab::ISurface {
   int width() const override;
   int height() const override;
   void drawDab(const ab::Dab& dab) override;
-  void setModifiers(const BrushDabModifiers& modifiers) { modifiers_ = modifiers; }
+  void setDynamics(const BrushDynamics& dynamics, const BrushDynamicInput& input, std::uint32_t strokeSeed) { dynamics_ = dynamics; dynamicInput_ = input; strokeSeed_ = strokeSeed; }
   ab::Color getColor(float x, float y, float radius) const override;
   ab::Patch readPatch(ab::IRect rect) const override;
   void compositePatch(const ab::Patch& patch, ab::Blend mode, float opacity) override;
@@ -37,7 +37,9 @@ class AnimBrushSurface final : public ab::ISurface {
   };
   Bitmap& bitmap_;
   std::map<int, TileBefore> before_;
-  BrushDabModifiers modifiers_{};
+  BrushDynamics dynamics_{};
+  BrushDynamicInput dynamicInput_{};
+  std::uint32_t strokeSeed_{0};
 
   void captureTile(int tx, int ty);
   void writeRaster(const ab::RasterSurface& raster, int x0, int y0);

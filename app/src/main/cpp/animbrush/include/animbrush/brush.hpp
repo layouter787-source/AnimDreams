@@ -14,6 +14,7 @@ namespace ab {
 struct InputSample {
   float x = 0, y = 0;
   float pressure = 1.f;   // 0..1  (mouse / finger: use 1 or a fixed value)
+  float tangentialPressure = 0.f; // -1..1 if hardware exposes barrel pressure
   float tiltX = 0;        // -1..1 (stylus tilt, 0 = perpendicular)
   float tiltY = 0;        // -1..1
   float dt = 1.f / 120;   // seconds since previous sample (needed for speed / time based effects)

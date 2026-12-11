@@ -290,7 +290,7 @@ void Engine::touch(const TouchEvent& e) {
     const bool stylus = e.toolType == 2 || e.toolType == 4;
     if (!stylus && stylusDown_) return;  // rejeição de palma
     if (stylus) stylusDown_ = true;
-    ptr_[e.pointer] = {pos, pos, e.pressure, e.tiltX, e.tiltY, e.rotation, e.timeMs};
+    ptr_[e.pointer] = {pos, pos, e.pressure, e.tiltX, e.tiltY, e.rotation, e.tangentialPressure, e.timeMs};
     if (ptr_.size() == 1) {
       panning_ = false;
       if (space_ == Space::Draw) {
@@ -317,7 +317,7 @@ void Engine::touch(const TouchEvent& e) {
     it->second.p = pos;
     it->second.pressure = e.pressure;
     it->second.tiltX = e.tiltX; it->second.tiltY = e.tiltY;
-    it->second.rotation = e.rotation; it->second.timeMs = e.timeMs;
+    it->second.rotation = e.rotation; it->second.tangentialPressure = e.tangentialPressure; it->second.timeMs = e.timeMs;
     if (ptr_.size() >= 2 && perfDown_) {
       auto a = ptr_.begin(), b = std::next(a);
       const Vec2 pa = toStage(a->second.prev), pb = toStage(b->second.prev);
@@ -340,7 +340,7 @@ void Engine::touch(const TouchEvent& e) {
           if (animStroke_) {
             ab::InputSample sample;
             sample.x = stage.x; sample.y = stage.y; sample.pressure = std::clamp(e.pressure, 0.0f, 1.0f);
-            sample.tiltX = e.tiltX; sample.tiltY = e.tiltY; sample.rotation = e.rotation;
+            sample.tiltX = e.tiltX; sample.tiltY = e.tiltY; sample.rotation = e.rotation; sample.tangentialPressure = e.tangentialPressure;
             const auto elapsed = (e.timeMs > previousTime && previousTime > 0) ? e.timeMs - previousTime : 16;
             sample.dt = std::clamp(float(elapsed) / 1000.0f, 1.0f / 240.0f, 0.1f);
             animStroke_->move(sample);
@@ -553,7 +553,7 @@ void Engine::beginStroke(const Ptr& p, int toolType) {
       const Vec2 stage = toStage(p.p);
       ab::InputSample sample;
       sample.x=stage.x; sample.y=stage.y; sample.pressure=std::clamp(p.pressure,0.0f,1.0f);
-      sample.tiltX=p.tiltX; sample.tiltY=p.tiltY; sample.rotation=p.rotation; sample.dt=1.0f/60.0f;
+      sample.tiltX=p.tiltX; sample.tiltY=p.tiltY; sample.rotation=p.rotation; sample.tangentialPressure=p.tangentialPressure; sample.dt=1.0f/60.0f;
       animStroke_->begin(sample); strokeActive_ = true; return;
     }
     animStroke_.reset();

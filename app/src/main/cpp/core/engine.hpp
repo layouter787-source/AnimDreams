@@ -33,7 +33,7 @@ struct TouchEvent {
   int pointer{};
   float x{}, y{}, pressure{1};
   int toolType{1};  // 1 dedo, 2 caneta, 3 mouse, 4 borracha da caneta
-  float tiltX{0}, tiltY{0}, rotation{0};
+  float tiltX{0}, tiltY{0}, rotation{0}, tangentialPressure{0};
   std::int64_t timeMs{0};
 };
 
@@ -136,7 +136,7 @@ class Engine {
 
   // viewport e toque
   struct View { Vec2 pan{}; float zoom{1}, rot{0}; int sw{1}, sh{1}; } vp_;
-  struct Ptr { Vec2 p, prev; float pressure{1}; float tiltX{0}, tiltY{0}, rotation{0}; std::int64_t timeMs{0}; };
+  struct Ptr { Vec2 p, prev; float pressure{1}; float tiltX{0}, tiltY{0}, rotation{0}, tangentialPressure{0}; std::int64_t timeMs{0}; };
   std::map<int, Ptr> ptr_;
   bool viewGesture_{false};
   View gv0_{};
