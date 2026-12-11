@@ -9,6 +9,7 @@
 #include "animbrush/brush.hpp"
 #include "animbrush/library.hpp"
 #include "bitmap.hpp"
+#include "brush_dynamics.hpp"
 #include "history.hpp"
 
 namespace pd {
@@ -22,6 +23,7 @@ class AnimBrushSurface final : public ab::ISurface {
   int width() const override;
   int height() const override;
   void drawDab(const ab::Dab& dab) override;
+  void setModifiers(const BrushDabModifiers& modifiers) { modifiers_ = modifiers; }
   ab::Color getColor(float x, float y, float radius) const override;
   ab::Patch readPatch(ab::IRect rect) const override;
   void compositePatch(const ab::Patch& patch, ab::Blend mode, float opacity) override;
@@ -35,6 +37,7 @@ class AnimBrushSurface final : public ab::ISurface {
   };
   Bitmap& bitmap_;
   std::map<int, TileBefore> before_;
+  BrushDabModifiers modifiers_{};
 
   void captureTile(int tx, int ty);
   void writeRaster(const ab::RasterSurface& raster, int x0, int y0);
@@ -46,7 +49,8 @@ class AnimBrushStroke {
   AnimBrushStroke(Bitmap& bitmap, const std::string& brushId,
                   const ab::StrokeParams& params,
                   const std::map<std::string, float>& parameterValues,
-                  float smoothing = 0.0f);
+                  float smoothing = 0.0f,
+                  const BrushDynamics& dynamics = BrushDynamics{});
   ~AnimBrushStroke();
   bool valid() const { return brush_ != nullptr; }
   void begin(const ab::InputSample& sample);
@@ -61,8 +65,13 @@ class AnimBrushStroke {
   ab::StrokeParams params_;
   bool active_{false};
   float smoothing_{0.0f};
-  ab::Vec2 smoothed_{};
-  bool hasSample_{false};
+  BrushDynamics dynamics_{};
+  ab::Vec2 smoothed_{}, lastRaw_{};
+  bool hasSample_{false}, hasRaw_{false};
+  float smoothedPressure_{1.0f}, maxPressure_{1.0f};
+  float elapsed_{0.0f}, totalDistance_{0.0f}, smoothedSpeed_{0.0f};
+  std::uint32_t sampleIndex_{0};
+  void updateDynamics(const ab::InputSample& sample);
 };
 
 bool initializeAnimBrush(const std::string& stampPackPath);

@@ -84,24 +84,44 @@ void AnimBrushSurface::writeRaster(const ab::RasterSurface& raster, int x0, int 
 }
 
 void AnimBrushSurface::drawDab(const ab::Dab& dab) {
-  if (dab.radius <= 0.0f || dab.opacity <= 0.0f) return;
-  const float b = std::max(0.05f, dab.radius);
-  const float a = b * std::max(0.05f, dab.aspect);
-  const float ca = std::cos(dab.angle), sa = std::sin(dab.angle);
+  ab::Dab adjusted = dab;
+  const std::uint32_t seed = dab.seed ? dab.seed :
+      ab::hash2(int(std::floor(dab.x)), int(std::floor(dab.y)), 0xA11B005u);
+  const std::uint32_t randomKey = ab::hash2(int(std::floor(dab.x * 4.0f)),
+                                             int(std::floor(dab.y * 4.0f)), seed);
+  // Spacing dynamics thin the dab stream deterministically, preserving repeatable strokes.
+  if (modifiers_.spacing > 1.001f) {
+    const float density = std::clamp(1.0f / modifiers_.spacing, 0.03f, 1.0f);
+    if (ab::hashf(ab::hash32(randomKey ^ 0x51ED270Bu)) > density) return;
+  }
+  adjusted.radius *= std::clamp(modifiers_.size, 0.03f, 4.0f);
+  adjusted.opacity *= std::clamp(modifiers_.opacity, 0.0f, 2.0f);
+  adjusted.angle += modifiers_.angle;
+  // Scatter is seeded by dab position, so replay/undo always renders identically.
+  if (modifiers_.scatter > 0.001f) {
+    const float sx = ab::hashf(ab::hash32(randomKey ^ 0x68BC21EBu)) * 2.0f - 1.0f;
+    const float sy = ab::hashf(ab::hash32(randomKey ^ 0x02E5BE93u)) * 2.0f - 1.0f;
+    const float radius = std::max(0.5f, adjusted.radius) * modifiers_.scatter;
+    adjusted.x += sx * radius;
+    adjusted.y += sy * radius;
+  }
+  if (adjusted.radius <= 0.0f || adjusted.opacity <= 0.0f) return;
+  const float b = std::max(0.05f, adjusted.radius);
+  const float a = b * std::max(0.05f, adjusted.aspect);
+  const float ca = std::cos(adjusted.angle), sa = std::sin(adjusted.angle);
   const float ex = std::fabs(a * ca) + std::fabs(b * sa) + 1.5f;
   const float ey = std::fabs(a * sa) + std::fabs(b * ca) + 1.5f;
-  const int x0 = std::max(0, int(std::floor(dab.x - ex)));
-  const int y0 = std::max(0, int(std::floor(dab.y - ey)));
-  const int x1 = std::min(width(), int(std::ceil(dab.x + ex)));
-  const int y1 = std::min(height(), int(std::ceil(dab.y + ey)));
+  const int x0 = std::max(0, int(std::floor(adjusted.x - ex)));
+  const int y0 = std::max(0, int(std::floor(adjusted.y - ey)));
+  const int x1 = std::min(width(), int(std::ceil(adjusted.x + ex)));
+  const int y1 = std::min(height(), int(std::ceil(adjusted.y + ey)));
   if (x1 <= x0 || y1 <= y0) return;
 
   ab::RasterSurface region(x1 - x0, y1 - y0);
   fillRaster(region, bitmap_, x0, y0);
-  ab::Dab local = dab;
-  local.x -= float(x0);
-  local.y -= float(y0);
-  region.drawDab(local);
+  adjusted.x -= float(x0);
+  adjusted.y -= float(y0);
+  region.drawDab(adjusted);
   writeRaster(region, x0, y0);
 }
 
@@ -212,12 +232,11 @@ void AnimBrushSurface::cancel() {
 AnimBrushStroke::AnimBrushStroke(Bitmap& bitmap, const std::string& brushId,
                                  const ab::StrokeParams& params,
                                  const std::map<std::string, float>& parameterValues,
-                                 float smoothing)
+                                 float smoothing, const BrushDynamics& dynamics)
     : surface_(bitmap), brush_(ab::BrushLibrary::instance().create(brushId)),
-      smoothing_(std::clamp(smoothing, 0.0f, 1.0f)) {
+      smoothing_(std::clamp(smoothing, 0.0f, 1.0f)), dynamics_(dynamics) {
   if (!brush_) return;
   for (const auto& [key, value] : parameterValues) brush_->setParam(key, value);
-  (void)params;
   params_ = params;
 }
 
@@ -225,10 +244,56 @@ AnimBrushStroke::~AnimBrushStroke() {
   if (active_) cancel();
 }
 
+void AnimBrushStroke::updateDynamics(const ab::InputSample& sample) {
+  const float dt = std::clamp(sample.dt, 1.0f / 240.0f, 0.1f);
+  const ab::Vec2 raw{sample.x, sample.y};
+  float speed = 0.0f, direction = 0.0f;
+  if (hasRaw_) {
+    const ab::Vec2 delta = raw - lastRaw_;
+    const float distance = delta.len();
+    totalDistance_ += distance;
+    speed = distance / dt;
+    direction = std::atan2(delta.y, delta.x);
+    smoothedSpeed_ += (speed - smoothedSpeed_) * 0.35f;
+  }
+  elapsed_ += dt;
+  maxPressure_ = std::max(maxPressure_, std::clamp(sample.pressure, 0.0f, 1.0f));
+  lastRaw_ = raw;
+  hasRaw_ = true;
+  ++sampleIndex_;
+
+  BrushDynamicInput input;
+  input.pressure = std::clamp(sample.pressure, 0.0f, 1.0f);
+  input.pressureIn = maxPressure_;
+  input.speed = std::clamp(smoothedSpeed_ / 2200.0f, 0.0f, 1.0f);
+  input.tiltX = std::clamp(sample.tiltX * 0.5f + 0.5f, 0.0f, 1.0f);
+  input.tiltY = std::clamp(sample.tiltY * 0.5f + 0.5f, 0.0f, 1.0f);
+  input.tiltDirection = std::clamp((std::atan2(sample.tiltY, sample.tiltX) + 3.14159265f) /
+                                   6.2831853f, 0.0f, 1.0f);
+  input.tiltElevation = std::clamp(1.0f - std::sqrt(sample.tiltX * sample.tiltX +
+                                                    sample.tiltY * sample.tiltY), 0.0f, 1.0f);
+  input.drawingAngle = std::clamp((direction + 3.14159265f) / 6.2831853f, 0.0f, 1.0f);
+  input.rotation = std::clamp((sample.rotation + 3.14159265f) / 6.2831853f, 0.0f, 1.0f);
+  input.distance = std::clamp(totalDistance_ / 1200.0f, 0.0f, 1.0f);
+  input.time = std::clamp(elapsed_ / 10.0f, 0.0f, 1.0f);
+  input.fade = std::clamp(totalDistance_ / 3000.0f, 0.0f, 1.0f);
+  const auto randomSeed = ab::hash2(int(std::floor(sample.x)), int(std::floor(sample.y)),
+                                    params_.seed ^ sampleIndex_);
+  input.random = ab::hashf(randomSeed);
+  surface_.setModifiers(evaluateBrushDynamics(dynamics_, input));
+}
+
 void AnimBrushStroke::begin(const ab::InputSample& sample) {
   if (!brush_ || active_) return;
   smoothed_ = {sample.x, sample.y};
+  lastRaw_ = smoothed_;
   hasSample_ = true;
+  hasRaw_ = false;
+  smoothedPressure_ = std::clamp(sample.pressure, 0.0f, 1.0f);
+  maxPressure_ = smoothedPressure_;
+  elapsed_ = totalDistance_ = smoothedSpeed_ = 0.0f;
+  sampleIndex_ = 0;
+  updateDynamics(sample);
   brush_->begin(surface_, params_, sample);
   active_ = true;
 }
@@ -237,25 +302,30 @@ void AnimBrushStroke::move(const ab::InputSample& sample) {
   if (!brush_ || !active_) return;
   ab::InputSample filtered = sample;
   const ab::Vec2 raw{sample.x, sample.y};
-  if (hasSample_ && smoothing_ > 0.001f) {
+  const float dt = std::clamp(sample.dt, 1.0f / 240.0f, 0.1f);
+  float speed01 = 0.0f;
+  if (hasSample_) {
     const ab::Vec2 delta = raw - smoothed_;
-    const float distance = delta.len();
-    const float dt = std::clamp(sample.dt, 1.0f / 240.0f, 0.1f);
-    const float speed = distance / dt;
-    // Krita-like adaptive stabilisation: slow strokes receive more filtering;
-    // fast strokes regain responsiveness instead of dragging far behind the cursor.
-    const float speed01 = ab::clampf(speed / 1500.0f);
-    const float slowAlpha = ab::lerpf(1.0f, 0.14f, smoothing_);
-    const float alpha = std::clamp(ab::lerpf(slowAlpha, 0.96f, speed01), 0.04f, 1.0f);
-    smoothed_ += delta * alpha;
-    filtered.x = smoothed_.x; filtered.y = smoothed_.y;
-    // Pressure is filtered lightly as well, preventing size flicker on slow strokes.
-    if (smoothing_ > 0.05f) {
+    const float speed = delta.len() / dt;
+    speed01 = ab::clampf(speed / 1500.0f);
+    // Krita-like adaptive stabilisation: slow strokes receive stronger filtering,
+    // while fast movements regain cursor response instead of dragging behind.
+    if (smoothing_ > 0.001f) {
+      const float slowAlpha = ab::lerpf(1.0f, 0.14f, smoothing_);
+      const float alpha = std::clamp(ab::lerpf(slowAlpha, 0.96f, speed01), 0.04f, 1.0f);
+      smoothed_ += delta * alpha;
+      filtered.x = smoothed_.x;
+      filtered.y = smoothed_.y;
       const float pressureAlpha = std::clamp(ab::lerpf(0.22f, 0.78f, speed01), 0.08f, 1.0f);
-      filtered.pressure = ab::lerpf(sample.pressure, filtered.pressure, 1.0f - pressureAlpha);
+      smoothedPressure_ += (sample.pressure - smoothedPressure_) * pressureAlpha;
+      filtered.pressure = std::clamp(smoothedPressure_, 0.0f, 1.0f);
+    } else {
+      smoothed_ = raw;
+      smoothedPressure_ = std::clamp(sample.pressure, 0.0f, 1.0f);
     }
-  } else smoothed_ = raw;
+  }
   hasSample_ = true;
+  updateDynamics(sample);
   brush_->move(surface_, filtered);
 }
 
