@@ -106,6 +106,32 @@ static void testBrush() {
   CHECK(px[3] == 0);
 }
 
+static void testRopeStabilizer() {
+  RopeStabilizer direct;
+  direct.reset({0.0f, 10.0f}, 0.25f);
+  const auto raw = direct.update({12.0f, 14.0f}, 0.75f, 1.0f / 60.0f, 0.0f, 24.0f);
+  CHECK(near(raw.position.x, 12.0f) && near(raw.position.y, 14.0f));
+  CHECK(near(raw.pressure, 0.75f));
+
+  RopeStabilizer rope;
+  rope.reset({0.0f, 100.0f}, 0.35f);
+  float inputEnergy = 0.0f;
+  float filteredEnergy = 0.0f;
+  for (int i = 1; i <= 160; ++i) {
+    const float noise = std::sin(float(i) * 1.73f) * 3.0f;
+    inputEnergy += noise * noise;
+    const auto out = rope.update({float(i) * 2.0f, 100.0f + noise},
+                                 0.35f, 1.0f / 60.0f, 1.0f, 20.0f);
+    const float filteredNoise = out.position.y - 100.0f;
+    filteredEnergy += filteredNoise * filteredNoise;
+  }
+  CHECK(filteredEnergy < inputEnergy * 0.55f);
+
+  const auto pressure = rope.update({322.0f, 100.0f}, 1.0f,
+                                    1.0f / 60.0f, 1.0f, 20.0f);
+  CHECK(pressure.pressure > 0.35f && pressure.pressure < 1.0f);
+}
+
 static void testBrushPreview() {
   for (int preset = 0; preset < int(BrushPreset::SoftEraser); ++preset) {
     const auto pixels = renderBrushPreview(preset, 120, 32);
@@ -261,7 +287,7 @@ static void testEngine() {
 }
 
 int main() {
-  testBrushDynamics(); testMathEasing(); testKeyframes(); testBrush(); testBrushPreview(); testEdit(); testPerform(); testIo(); testEngine();
+  testBrushDynamics(); testMathEasing(); testKeyframes(); testBrush(); testRopeStabilizer(); testBrushPreview(); testEdit(); testPerform(); testIo(); testEngine();
   std::printf("%d verificações, %d falhas\n", g_run, g_fail);
   return g_fail ? 1 : 0;
 }
